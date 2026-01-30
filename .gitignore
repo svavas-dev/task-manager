@@ -1,0 +1,56 @@
+# --- Node.js ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# --- Environment Variables ---
+.env
+.env.*.local
+
+# --- Logs ---
+logs
+*.log
+*.log.*
+debug.log
+pids
+*.pid
+*.seed
+*.pid.lock
+
+# --- Build / Output ---
+dist/
+build/
+coverage/
+.tmp/
+.temp/
+
+# --- OS / Editor Files ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# --- TypeScript (if used) ---
+*.tsbuildinfo
+
+# --- Optional Cache ---
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+
+# --- Local environment ---
+.vscode/
+.idea/
+
+# --- Swagger Generated Files ---
+swagger-output.json
+
+# --- Other ---
+*.bak
+*.old
+*.orig
+*.rej       

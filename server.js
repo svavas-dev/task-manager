@@ -1,0 +1,40 @@
+require("dotenv").config();
+const express = require("express");
+const cors = require("cors");
+
+const { sequelize } = require("./models");   // ✅ NOW IT WORKS
+const taskRoutes = require("./routes/leader.taskroutes");
+
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+app.use("/api/tasks", taskRoutes);
+
+app.get("/", (req, res) => {
+  res.send("TMS is running...");
+});
+
+app.use((err, req, res, next) => {
+  console.error("Server Error:", err);
+  res.status(500).json({ message: "Internal Server Error" });
+});
+
+(async () => {
+  try {
+    await sequelize.authenticate();
+    console.log("✓ Database connected");
+
+    // 🔥 THIS CREATES TABLES
+    await sequelize.sync({ alter: true });
+    console.log("✅ Models synced");
+
+    const PORT = process.env.PORT || 7000;
+    app.listen(PORT, () => {
+      console.log(`🚀 TMS running on port ${PORT}`);
+    });
+
+  } catch (err) {
+    console.error("❌ DB Connection Failed:", err);
+  }
+})();

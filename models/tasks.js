@@ -1,0 +1,99 @@
+const sequelize = require("../config/db");
+const { DataTypes } = require("sequelize");
+
+const Task = sequelize.define("Task", {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true,
+  },
+
+  // 🔥 FIXED — match PIS
+  projectId: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+
+  csfId: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+
+  creatorId: {
+    type: DataTypes.STRING,
+    allowNull: false,
+  },
+
+  assigneeIds: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+
+  title: {
+    type: DataTypes.STRING(255),
+    allowNull: false,
+  },
+
+  description: DataTypes.TEXT,
+
+  expectedOutcome: {
+    type: DataTypes.JSON,
+    allowNull: false,
+    defaultValue: [],
+  },
+
+  priority: {
+    type: DataTypes.ENUM("LOW", "MEDIUM", "HIGH"),
+    allowNull: false,
+  },
+
+  status: {
+    type: DataTypes.ENUM(
+      "ASSIGNED",
+      "ACCEPTED",
+      "IN_PROGRESS",
+      "UNDER_REVIEW",
+      "BLOCKED",
+      "NEGOTIATION",
+      "COMPLETED",
+      "MISSED",
+      "FAILED"
+    ),
+    defaultValue: "ASSIGNED",
+  },
+
+  parentTaskId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+  },
+
+  level: {
+    type: DataTypes.INTEGER,
+    defaultValue: 0,
+  },
+
+  startDate: DataTypes.DATE,
+
+  deadline: {
+    type: DataTypes.DATE,
+    allowNull: false,
+  },
+
+  acceptanceSLA: DataTypes.INTEGER,
+
+  progress: {
+    type: DataTypes.INTEGER,
+    defaultValue: 0,
+  },
+
+  isAtRisk: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
+}, {
+  tableName: "tasks",
+  timestamps: true,
+});
+
+module.exports = Task;
