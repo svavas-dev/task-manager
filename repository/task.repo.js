@@ -9,8 +9,12 @@ exports.create = async (taskData) => {
 
 const { Op } = require("sequelize");
 
-exports.findByProject = (projectId) =>
-  Task.findAll({ where: { projectId } });
+exports.findByProject = async (projectId) => {
+  console.log("🔎 RAW PROJECT ID RECEIVED:", projectId);
+  const tasks = await Task.findAll({ where: { projectId } });
+  console.log("🔎 RAW TASKS FROM DB:", tasks);
+  return tasks;
+};
 
 exports.findAssignedTasks = (projectId, userId) =>
   Task.findAll({

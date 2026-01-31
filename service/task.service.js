@@ -50,20 +50,39 @@ exports.createTask = async (data, user, token) => {
 /* =====================================================
    GET ALL PROJECT TASKS
 ===================================================== */
+// services/task.service.js
+
 exports.getAllProjectTasks = async (projectId, user, token) => {
+  console.log("\n================ SERVICE: getAllProjectTasks ================");
+  console.log("📌 Project ID:", projectId);
+  console.log("👤 User:", user);
+  console.log("🔑 Token present:", !!token);
+
   try {
-    if (!user?.id) throw new Error("User missing");
+    if (!user?.id) {
+      console.log("❌ User missing in service");
+      throw new Error("User missing");
+    }
 
     const role = await getRoleSafe(projectId, user.id, token);
+    console.log("🎭 Role fetched:", role);
 
     if (role !== "TEAM_LEAD") {
+      console.log("⛔ Access denied — not TEAM_LEAD");
       throw new Error("Only leaders can view all tasks");
     }
 
-    return await taskRepo.findByProject(projectId);
+    console.log("📡 Fetching tasks from repository...");
+    const tasks = await taskRepo.findByProject(projectId);
+
+    console.log("📦 Tasks fetched from DB:", tasks?.length || 0);
+    console.log("🧾 Sample task:", tasks?.[0] || "No tasks found");
+
+    console.log("================ END SERVICE =================\n");
+    return tasks;
 
   } catch (err) {
-    console.error("GET ALL TASKS SERVICE ERROR:", err.message);
+    console.error("💥 GET ALL TASKS SERVICE ERROR:", err.message);
     throw err;
   }
 };
