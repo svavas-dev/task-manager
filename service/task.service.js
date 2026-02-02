@@ -35,13 +35,36 @@ exports.createTask = async (data, user, token) => {
 
     if (!role) throw new Error("User not part of project");
     if (role !== "TEAM_LEAD") throw new Error("Only team leaders can create tasks");
+console.log("🧪 FULL REQUEST BODY:", data);
 
-    const payload = {
-      ...data,
-      creatorId: user.id,
-      status: "ASSIGNED",
-      level: data.parentTaskId ? 1 : 0,
-    };
+const payload = {
+  title: data.title,
+  description: data.description,
+  expectedOutcome: data.expectedOutcome,
+
+  projectId: data.projectId,
+  csfId: data.csfId,
+
+  // ✅ CORRECT FIELD
+ assigneeIds: Array.isArray(data.assigneeIds)
+  ? data.assigneeIds
+  : Array.isArray(data.assigneeId)
+    ? data.assigneeId
+    : data.assigneeId
+      ? [data.assigneeId]
+      : [],
+
+
+  creatorId: user.id,
+  priority: data.priority,
+  status: "ASSIGNED",
+  level: data.parentTaskId ? 1 : 0,
+
+  startDate: data.startDate,
+
+  // DB column name
+  deadline: data.endDate,
+};
 
     return await taskRepo.create(payload);
 
@@ -58,32 +81,62 @@ exports.createTask = async (data, user, token) => {
 
 exports.getAllProjectTasks = async (projectId, user, token) => {
   console.log("\n================ SERVICE: getAllProjectTasks ================");
-  console.log("📌 Project ID:", projectId);
-  console.log("👤 User:", user);
-  console.log("🔑 Token present:", !!token);
 
   try {
-    if (!user?.id) {
-      console.log("❌ User missing in service");
-      throw new Error("User missing");
-    }
+    if (!user?.id) throw new Error("User missing");
 
     const role = await getRoleSafe(projectId, user.id, token);
-    console.log("🎭 Role fetched:", role);
-
-    if (role !== "TEAM_LEAD") {
-      console.log("⛔ Access denied — not TEAM_LEAD");
+    if (role !== "TEAM_LEAD")
       throw new Error("Only leaders can view all tasks");
-    }
 
-    console.log("📡 Fetching tasks from repository...");
+    // 1️⃣ Fetch raw tasks
     const tasks = await taskRepo.findByProject(projectId);
 
-    console.log("📦 Tasks fetched from DB:", tasks?.length || 0);
-    console.log("🧾 Sample task:", tasks?.[0] || "No tasks found");
+    // 2️⃣ Fetch enrichment data from PIS
+    const [members, csfs] = await Promise.all([
+      pisService.getProjectMembers(projectId, token),
+      pisService.getProjectCSFs(projectId, token),
+    ]);
 
-    console.log("================ END SERVICE =================\n");
-    return tasks;
+    // 3️⃣ Convert DB tasks → View Model
+    const enrichedTasks = tasks.map((task) => {
+      const assigneeId = task.assigneeIds?.[0] || null;
+      const member = members.find((m) => m.id === assigneeId);
+      const csf = csfs.find((c) => c.id === task.csfId);
+
+      return {
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        expectedOutcome: task.expectedOutcome,
+
+        status: task.status.toLowerCase().replace("_", "-"),
+        priority: task.priority.toLowerCase(),
+
+        assignee: member
+          ? {
+              id: member.id,
+              name: member.name,
+              role: member.role,
+            }
+          : null,
+
+        startDate: task.startDate,
+        endDate: task.deadline, // 🔥 FIXED
+
+        csf: csf
+          ? {
+              id: csf.id,
+              name: csf.objective || csf.name,
+            }
+          : null,
+
+        createdAt: task.createdAt,
+        updatedAt: task.updatedAt,
+      };
+    });
+
+    return enrichedTasks;
 
   } catch (err) {
     console.error("💥 GET ALL TASKS SERVICE ERROR:", err.message);
@@ -146,4 +199,35 @@ exports.getTaskDetail = async (taskId, user, token) => {
     console.error("GET TASK DETAIL ERROR:", err.message);
     throw err;
   }
+};
+
+
+const { getNextStatus } = require("../engine/workflow.engine");
+
+exports.performTaskAction = async (taskId, action, user, role, payload) => {
+  const task = await taskRepo.findById(taskId);
+  if (!task) throw new Error("Task not found");
+
+  // 🧠 ENGINE DECIDES NEXT STATUS
+  const nextStatus = getNextStatus(task.status, action, role);
+
+  // 🎯 Special cases
+  if (action === "REASSIGN_TASK") {
+    task.assigneeIds = payload.assigneeIds;
+    task.deadline = payload.newDeadline;
+  }
+
+  if (action === "NEGOTIATE") {
+    task.negotiationReason = payload.reason;
+  }
+
+  if (action === "REJECT_TASK") {
+    task.blockReason = payload.reason;
+  }
+
+  task.status = nextStatus;
+
+  await task.save();
+
+  return task;
 };

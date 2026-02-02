@@ -110,3 +110,29 @@ exports.getTaskDetail = async (req, res) => {
   }
 };
 
+exports.performTaskAction = async (req, res) => {
+  try {
+    const { action, payload } = req.body; // payload = reason, deadline change etc
+
+    const updatedTask = await taskService.performTaskAction(
+      req.params.taskId,
+      action,
+      req.user,
+      req.user.role,
+      payload
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: updatedTask,
+    });
+
+  } catch (err) {
+    console.error("TASK ACTION ERROR:", err.message);
+
+    return res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};

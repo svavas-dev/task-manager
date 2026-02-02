@@ -8,7 +8,10 @@ const taskRoutes = require("./routes/leader.taskroutes");
 const app = express();
 
 app.use(cors());
+
 app.use(express.json());
+require("./cron/deadline.cron");
+
 app.use("/api/tasks", taskRoutes);
 
 app.get("/", (req, res) => {

@@ -30,7 +30,7 @@ exports.getUserRoleInProject = async (projectId, userId, token) => {
 exports.getProjectCSFs = async (projectId, token) => {
   try {
     const res = await axios.get(
-      `${PIS_BASE_URL}/api/charter/project/${projectId}/csfs`,
+       `${PIS_BASE_URL}/api/charter/project/${projectId}/csfs`,
       {
         headers: { Authorization: `Bearer ${token}` },
       }
@@ -51,18 +51,46 @@ exports.getProjectCSFs = async (projectId, token) => {
 exports.validateProjectCsf = async (projectId, csfId, token) => {
   try {
     const res = await axios.get(
-      `${PIS_BASE_URL}/api/charter/project/${projectId}/csf/${csfId}/validate`,
+      `${PIS_BASE_URL}/api/charter/project/${projectId}/csfs`,
       {
         headers: { Authorization: `Bearer ${token}` },
       }
     );
 
-    if (!res.data.valid) {
-      throw new Error("Invalid CSF for this project");
+    const csfs = res.data.data || [];
+
+    const exists = csfs.some(csf => csf.id === csfId);
+
+    if (!exists) {
+      throw new Error("CSF does not belong to project");
     }
+
+    return true;
 
   } catch (err) {
     console.error("PIS CSF VALIDATION ERROR:", err.response?.data || err.message);
     throw new Error("CSF validation failed via PIS");
+  }
+};
+/* ======================================================
+   GET PROJECT MEMBERS
+====================================================== */
+exports.getProjectMembers = async (projectId, token) => {
+  try {
+    const res = await axios.get(
+      `${PIS_BASE_URL}/api/projreg/project/${projectId}/members`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+
+    return res.data.data; // matches your PIS controller response
+
+  } catch (err) {
+    console.error(
+      "PIS MEMBERS FETCH ERROR:",
+      err.response?.data || err.message
+    );
+    throw new Error("Unable to fetch project members from PIS");
   }
 };
