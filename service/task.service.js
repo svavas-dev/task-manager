@@ -21,6 +21,10 @@ const getRoleSafe = async (projectId, userId, token) => {
    CREATE TASK
 ===================================================== */
 exports.createTask = async (data, user, token) => {
+    console.log("🧠 TMS RECEIVED TASK CREATE:");
+  console.log("projectId:", data.projectId, typeof data.projectId);
+  console.log("csfId:", data.csfId, typeof data.csfId);
+  console.log("creator:", user?.id)
   try {
     if (!user?.id) throw new Error("User info missing");
     if (!data.projectId || !data.csfId) throw new Error("ProjectId/CSF required");
