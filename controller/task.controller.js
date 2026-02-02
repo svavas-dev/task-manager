@@ -136,3 +136,20 @@ exports.performTaskAction = async (req, res) => {
     });
   }
 };
+
+exports.taskActionController = async (req, res) => {
+  try {
+    const { action } = req.body;
+
+    const task = await taskActionService.performTaskAction(
+      req.params.taskId,
+      action,
+      req.user
+    );
+
+    res.json({ success: true, data: task });
+
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+};

@@ -19,4 +19,5 @@ router.get("/project/:projectId/my", authMiddleware, taskController.getMyTasks);
 router.get("/project/:projectId/status/:status", authMiddleware, taskController.getTasksByStatus);
 router.get("/:taskId", authMiddleware, taskController.getTaskDetail);
 router.post("/:taskId/action", authMiddleware, taskController.performTaskAction);
+router.post("/:taskId/action", authMiddleware, taskController.taskActionController);
 module.exports = router;

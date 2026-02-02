@@ -82,5 +82,8 @@ function getNextStatus(currentStatus, action, role) {
   // 3️⃣ Return next state
   return stateActions[action];
 }
+exports.canTransition = (current, next) => {
+  return FLOW[current]?.includes(next);
+};
 
 module.exports = { getNextStatus };
