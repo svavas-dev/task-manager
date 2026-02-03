@@ -202,30 +202,111 @@ exports.getTaskDetail = async (taskId, user, token) => {
 };
 
 
-const { getNextStatus } = require("../engine/workflow.engine");
+const { Task } = require("../models");
+const { saveTaskVersion } = require("../utils/taskversion.utils");
+const { canTransition } = require("../engine/workflow.engine");
 
-exports.performTaskAction = async (taskId, action, user, role, payload) => {
-  const task = await taskRepo.findById(taskId);
+exports.performTaskAction = async (taskId, action, user, role, payload = {}) => {
+  const task = await Task.findByPk(taskId);
   if (!task) throw new Error("Task not found");
 
-  // 🧠 ENGINE DECIDES NEXT STATUS
-  const nextStatus = getNextStatus(task.status, action, role);
+  const currentStatus = task.status;
+  let nextStatus = currentStatus; // some actions don't change state
 
-  // 🎯 Special cases
-  if (action === "REASSIGN_TASK") {
+  /* =====================================================
+     1️⃣ ROLE PERMISSIONS
+  ===================================================== */
+  const isAssignee = task.assigneeIds.includes(user.id);
+
+  const permissionMap = {
+    ACCEPT: () => isAssignee,
+    START: () => isAssignee,
+    SUBMIT: () => isAssignee,
+    BLOCK: () => isAssignee,
+    NEGOTIATE: () => isAssignee,
+
+    APPROVE: () => role === "TEAM_LEAD",
+    REJECT: () => role === "TEAM_LEAD",
+    REASSIGN: () => role === "TEAM_LEAD",
+    EXTEND_DEADLINE: () => role === "TEAM_LEAD",
+  };
+
+  if (!permissionMap[action] || !permissionMap[action]()) {
+    throw new Error("Not authorized for this action");
+  }
+
+  /* =====================================================
+     2️⃣ DETERMINE NEXT STATUS
+  ===================================================== */
+  const transitionMap = {
+    ACCEPT: "ACCEPTED",
+    START: "IN_PROGRESS",
+    SUBMIT: "UNDER_REVIEW",
+    APPROVE: "COMPLETED",
+    REJECT: "IN_PROGRESS",
+    BLOCK: "BLOCKED",
+    NEGOTIATE: "NEGOTIATION",
+    REASSIGN: "ASSIGNED",
+  };
+
+  if (transitionMap[action]) {
+    nextStatus = transitionMap[action];
+  }
+
+  if (!canTransition(currentStatus, nextStatus)) {
+    throw new Error(`Cannot move from ${currentStatus} to ${nextStatus}`);
+  }
+
+  /* =====================================================
+     3️⃣ SAVE VERSION BEFORE CHANGE
+  ===================================================== */
+  await saveTaskVersion(task, user.id, `${action}: ${currentStatus} → ${nextStatus}`);
+
+  /* =====================================================
+     4️⃣ ACTION SIDE EFFECTS
+  ===================================================== */
+
+  // 🔁 Reassign
+  if (action === "REASSIGN") {
+    if (!payload.assigneeIds?.length) throw new Error("New assignees required");
     task.assigneeIds = payload.assigneeIds;
-    task.deadline = payload.newDeadline;
+  }
+
+  // ⏳ Extend deadline
+  if (action === "EXTEND_DEADLINE") {
+    if (!payload.deadline) throw new Error("New deadline required");
+    task.deadline = payload.deadline;
+  }
+
+  // 🧾 Reasons / notes
+  if (action === "REJECT") {
+    task.rejectionReason = payload.reason || null;
+  }
+
+  if (action === "BLOCK") {
+    task.blockReason = payload.reason || null;
   }
 
   if (action === "NEGOTIATE") {
-    task.negotiationReason = payload.reason;
+    task.negotiationReason = payload.reason || null;
   }
 
-  if (action === "REJECT_TASK") {
-    task.blockReason = payload.reason;
+  // 📤 Submission metadata
+  if (action === "SUBMIT") {
+    task.submittedAt = new Date();
   }
 
+  // ⏱ Timestamps
+  if (action === "ACCEPT") task.acceptedAt = new Date();
+  if (action === "START") task.startedAt = new Date();
+  if (action === "APPROVE") task.completedAt = new Date();
+
+  /* =====================================================
+     5️⃣ UPDATE STATUS & AUDIT
+  ===================================================== */
   task.status = nextStatus;
+  task.lastUpdatedBy = user.id;
+  task.lastAction = action;
 
   await task.save();
 
