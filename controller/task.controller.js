@@ -160,3 +160,65 @@ exports.taskActionController = async (req, res) => {
     res.status(400).json({ success: false, message: err.message });
   }
 };
+exports.convertOutcomeToSubtask = async (req, res) => {
+  try {
+    const { taskId, index } = req.params;
+    const userId = req.user.id;
+
+    const subtask = await taskService.convertOutcomeToSubtask(
+      taskId,
+      parseInt(index, 10),
+      userId
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Outcome converted to subtask",
+      data: subtask,
+    });
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+
+exports.getSubtasks = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+
+    const subtasks = await taskService.getSubtasks(taskId);
+
+    res.status(200).json({
+      success: true,
+      data: subtasks,
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+
+/* ===============================================
+   GET OUTCOME STATUS MAPPING
+=============================================== */
+exports.getOutcomeStatus = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+
+    const outcomes = await taskService.getOutcomeStatus(taskId);
+
+    res.status(200).json({
+      success: true,
+      data: outcomes,
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};

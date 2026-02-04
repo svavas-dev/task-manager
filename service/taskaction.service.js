@@ -5,6 +5,69 @@ const { applyActionEffects } = require("../engine/actionEffects.engine");
 const pisService = require("./external/pis.service");
 
 /* =====================================================
+   PARENT SYNC FUNCTION (NEW)
+===================================================== */
+const syncParentFromSubtasks = async (parentId) => {
+  const parent = await Task.findByPk(parentId);
+  if (!parent) return;
+
+  const subtasks = await Task.findAll({
+    where: { parentTaskId: parentId },
+  });
+
+  if (!subtasks.length) return;
+
+  const statuses = subtasks.map((t) => t.status);
+
+  /* ================= PROGRESS ================= */
+  const avgProgress =
+    subtasks.reduce((sum, t) => sum + (t.progress || 0), 0) / subtasks.length;
+
+  parent.progress = Math.round(avgProgress);
+
+  /* ================= STATUS ================= */
+
+  const allCompleted = statuses.every((s) => s === "COMPLETED");
+  const anyBlocked = statuses.includes("BLOCKED");
+  const anyInProgress = statuses.includes("IN_PROGRESS");
+  const anyAssigned = statuses.includes("ASSIGNED");
+
+  // 🟢 ALL DONE
+  if (allCompleted) {
+    parent.status = "COMPLETED";
+  }
+
+  // 🔴 BLOCKED overrides everything except completion
+  else if (anyBlocked) {
+    parent.status = "BLOCKED";
+  }
+
+  // 🔁 REOPEN PROPAGATION (CRITICAL)
+  else if (parent.status === "COMPLETED" && !allCompleted) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // 🟡 ACTIVE WORK
+  else if (anyInProgress) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // 🔵 NOT STARTED
+  else if (anyAssigned) {
+    parent.status = "ASSIGNED";
+  }
+
+  else {
+    parent.status = "ACCEPTED";
+  }
+
+  /* ================= RISK ================= */
+  parent.isAtRisk = subtasks.some((t) => t.isAtRisk);
+
+  await parent.save();
+};
+
+/* =====================================================
    SAFE ROLE FETCH WRAPPER
 ===================================================== */
 const getRoleSafe = async (projectId, userId, token) => {
@@ -28,82 +91,40 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
   console.log("➡️ taskId:", taskId);
   console.log("➡️ action:", action);
   console.log("➡️ user:", user);
-  console.log("➡️ token exists:", !!token);
   console.log("➡️ payload:", payload);
 
   const task = await Task.findByPk(taskId);
 
-  if (!task) {
-    console.log("❌ Task not found in DB");
-    throw new Error("Task not found");
-  }
+  if (!task) throw new Error("Task not found");
 
-  console.log("📦 Task loaded:");
-  console.log("   id:", task.id);
-  console.log("   projectId:", task.projectId);
-  console.log("   status:", task.status);
-  console.log("   assigneeIds:", task.assigneeIds);
+  // 🚫 BLOCK DIRECT EXECUTION OF PARENT IF SUBTASKS EXIST
+  if (task.level === 0) {
+    const subCount = await Task.count({ where: { parentTaskId: task.id } });
+    if (subCount > 0) {
+      throw new Error("This task is managed through subtasks");
+    }
+  }
 
   // 🔐 ROLE FETCH
-  let role;
-  try {
-    role = await getRoleSafe(task.projectId, user.id, token);
-    console.log("🎭 Role from PIS:", role);
-  } catch (err) {
-    console.log("❌ Role fetch failed:", err.message);
-    throw err;
-  }
-
-  if (!role) {
-    console.log("❌ User not part of project");
-    throw new Error("User not part of project");
-  }
+  const role = await getRoleSafe(task.projectId, user.id, token);
+  if (!role) throw new Error("User not part of project");
 
   const currentStatus = task.status;
   const isAssignee = task.assigneeIds?.includes(user.id);
 
-  console.log("👤 Is Assignee?:", isAssignee);
-
   // 🔒 MEMBER ASSIGNEE CHECK
   if (role === "TEAM_MEMBER" && !isAssignee) {
-    console.log("❌ BLOCKED: Member is not assigned to this task");
     throw new Error("You are not assigned to this task");
   }
 
   // 🔄 WORKFLOW ENGINE
-  let nextStatus;
-  try {
-    console.log("⚙️ Checking workflow transition...");
-    nextStatus = getNextStatus(currentStatus, action, role);
-    console.log("✅ Transition allowed →", nextStatus);
-  } catch (err) {
-    console.log("❌ WORKFLOW ENGINE REJECTED ACTION");
-    console.log("   Current Status:", currentStatus);
-    console.log("   Action:", action);
-    console.log("   Role:", role);
-    console.log("   Reason:", err.message);
-    throw err;
-  }
+  const nextStatus = getNextStatus(currentStatus, action, role);
 
   // 📝 VERSION SAVE
-  try {
-    console.log("📝 Saving version log...");
-    await saveTaskVersion(task, user.id, `${action}: ${currentStatus} → ${nextStatus}`);
-    console.log("✅ Version saved");
-  } catch (err) {
-    console.log("❌ Version save failed:", err.message);
-    throw err;
-  }
+  await saveTaskVersion(task, user.id, `${action}: ${currentStatus} → ${nextStatus}`);
 
   // ⚙️ SIDE EFFECTS
-  try {
-    console.log("⚙️ Applying action effects...");
-    await applyActionEffects(task, action, payload, user);
-    console.log("✅ Effects applied");
-  } catch (err) {
-    console.log("❌ Action effects failed:", err.message);
-    throw err;
-  }
+  await applyActionEffects(task, action, payload, user);
 
   // 🔁 UPDATE TASK
   task.status = nextStatus;
@@ -111,7 +132,11 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
   task.lastAction = action;
 
   await task.save();
-  console.log("💾 Task saved with new status:", nextStatus);
+
+  // 🌳 IF SUBTASK → SYNC PARENT
+  if (task.parentTaskId) {
+    await syncParentFromSubtasks(task.parentTaskId);
+  }
 
   console.log("================ TASK ACTION END ================\n");
   return task;

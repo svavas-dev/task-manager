@@ -236,7 +236,104 @@ exports.getTaskDetail = async (taskId, user, token) => {
     throw err;
   }
 };
+exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
+  // 1️⃣ Fetch parent task
+  const parent = await Task.findByPk(taskId);
 
+  if (!parent) {
+    throw new Error("Parent task not found");
+  }
+
+  // Must be a parent task
+  if (parent.level !== 0) {
+    throw new Error("Only parent tasks have expected outcomes");
+  }
+
+  // 2️⃣ Permission: only assignees can break outcomes
+  if (!parent.assigneeIds.includes(userId)) {
+    throw new Error("You are not assigned to this task");
+  }
+
+  // 3️⃣ Validate outcome index
+  const outcome = parent.expectedOutcome[index];
+  if (!outcome) {
+    throw new Error("Invalid outcome index");
+  }
+
+  // 4️⃣ Prevent duplicate subtask creation
+  const existing = await Task.findOne({
+    where: {
+      parentTaskId: parent.id,
+      derivedFromOutcomeIndex: index,
+    },
+  });
+
+  if (existing) {
+    throw new Error("This outcome is already converted to a subtask");
+  }
+
+  // 5️⃣ Create subtask
+  const subtask = await Task.create({
+    projectId: parent.projectId,
+    csfId: parent.csfId,
+    creatorId: userId,
+    assigneeIds: [userId],
+    title: outcome,
+    description: `Derived from outcome of parent task: ${parent.title}`,
+    priority: parent.priority,
+    parentTaskId: parent.id,
+    level: parent.level + 1,
+    derivedFromOutcomeIndex: index,
+    deadline: parent.deadline,
+    status: "ASSIGNED",
+  });
+
+  return subtask;
+};
+
+/* ===============================================
+   GET SUBTASKS
+=============================================== */
+exports.getSubtasks = async (taskId) => {
+  const parent = await Task.findByPk(taskId);
+  if (!parent) throw new Error("Parent task not found");
+
+  return await Task.findAll({
+    where: { parentTaskId: taskId },
+    order: [["createdAt", "ASC"]],
+  });
+};
+
+/* ===============================================
+   GET OUTCOME STATUS
+=============================================== */
+exports.getOutcomeStatus = async (taskId) => {
+  const parent = await Task.findByPk(taskId);
+  if (!parent) throw new Error("Task not found");
+
+  if (parent.level !== 0) {
+    throw new Error("Only parent tasks have outcomes");
+  }
+
+  const subtasks = await Task.findAll({
+    where: { parentTaskId: taskId },
+  });
+
+  return parent.expectedOutcome.map((text, index) => {
+    const sub = subtasks.find(
+      (t) => t.derivedFromOutcomeIndex === index
+    );
+
+    return {
+      index,
+      text,
+      converted: !!sub,
+      subtaskId: sub?.id || null,
+      subtaskStatus: sub?.status || null,
+      subtaskProgress: sub?.progress || null,
+    };
+  });
+};
 
 // const { Task } = require("../models");
 // const { saveTaskVersion } = require("../utils/taskversion.utils");

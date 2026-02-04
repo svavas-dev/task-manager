@@ -103,8 +103,13 @@ negotiationRequested: {
 },
 
 proposedDeadline: DataTypes.DATE,
+derivedFromOutcomeIndex: {
+  type: DataTypes.INTEGER,
+  allowNull: true
+}
 
-}, {
+},
+ {
   tableName: "tasks",
   timestamps: true,
 });

@@ -69,4 +69,31 @@ router.get(
   misc.getTaskHistory
 );
 
+router.post(
+  "/tasks/:taskId/outcomes/:index/convert",
+  authMiddleware,
+  taskController.convertOutcomeToSubtask
+);
+
+
+/* =====================================================
+   2️⃣ GET SUBTASKS OF A TASK
+   Used to show breakdown tree under parent
+===================================================== */
+router.get(
+  "/tasks/:taskId/subtasks",
+  authMiddleware,
+  taskController.getSubtasks
+);
+
+
+/* =====================================================
+   3️⃣ GET OUTCOME → SUBTASK STATUS MAPPING
+   Shows which outcomes are converted & their state
+===================================================== */
+router.get(
+  "/tasks/:taskId/outcomes/status",
+  authMiddleware,
+  taskController.getOutcomeStatus
+);
 module.exports = router;

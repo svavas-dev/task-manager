@@ -1,6 +1,6 @@
 const cron = require("node-cron");
 const Task = require("../models/tasks");
-
+const { op } = require("sequelize")
 const runDeadlineChecks = async () => {
   console.log("⏰ Running task deadline checker...");
 
