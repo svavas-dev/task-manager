@@ -1,13 +1,36 @@
 const Task = require("../models/tasks");
+const { Op, fn, col, where } = require("sequelize");
 
+exports.findAssignedTasks = (projectId, userId) =>
+  Task.findAll({
+    where: {
+      projectId,
+      [Op.and]: [
+        where(
+          fn("JSON_CONTAINS", col("assigneeIds"), `"${userId}"`),
+          1
+        )
+      ]
+    }
+  });
+
+exports.findAssignedTasksByStatus = (projectId, userId, status) =>
+  Task.findAll({
+    where: {
+      projectId,
+      status,
+      [Op.and]: [
+        where(
+          fn("JSON_CONTAINS", col("assigneeIds"), `"${userId}"`),
+          1
+        )
+      ]
+    }
+  });
 exports.create = async (taskData) => {
   return await Task.create(taskData);
 };
 
-
-
-
-const { Op } = require("sequelize");
 
 exports.findByProject = async (projectId) => {
   console.log("🔎 RAW PROJECT ID RECEIVED:", projectId);
@@ -16,24 +39,10 @@ exports.findByProject = async (projectId) => {
   return tasks;
 };
 
-exports.findAssignedTasks = (projectId, userId) =>
-  Task.findAll({
-    where: {
-      projectId,
-      assigneeIds: { [Op.contains]: [userId] },
-    },
-  });
+
 
 exports.findByStatus = (projectId, status) =>
   Task.findAll({ where: { projectId, status } });
 
-exports.findAssignedTasksByStatus = (projectId, userId, status) =>
-  Task.findAll({
-    where: {
-      projectId,
-      status,
-      assigneeIds: { [Op.contains]: [userId] },
-    },
-  });
 
 exports.findById = (taskId) => Task.findByPk(taskId);

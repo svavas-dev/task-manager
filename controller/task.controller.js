@@ -1,5 +1,5 @@
-const taskService = require("../service/task.service");
-
+const taskactionservice = require("../service/taskaction.service");
+const taskService = require("../service/task.service")
 exports.createTask = async (req, res) => {
   try {
     const task = await taskService.createTask(
@@ -79,10 +79,24 @@ exports.getMyTasks = async (req, res) => {
     );
     res.json({ success: true, data: tasks });
   } catch (err) {
-    res.status(err.statusCode || 500).json({ success: false, message: err.message });
-  }
-};
+  console.error("💥 FULL ERROR:", err);
+  res.status(500).json({ success: false, message: err.message });
+}
 
+};
+exports.getMypersonalTasks = async (req, res) => {
+  try {
+    const tasks = await taskService.getMyPersonalTasks(
+      req.user,
+      req.token
+    );
+    res.json({ success: true, data: tasks });
+  } catch (err) {
+  console.error("💥 FULL ERROR:", err);
+  res.status(500).json({ success: false, message: err.message });
+}
+
+};
 exports.getTasksByStatus = async (req, res) => {
   try {
     const tasks = await taskService.getTasksByStatus(
@@ -112,28 +126,21 @@ exports.getTaskDetail = async (req, res) => {
 
 exports.performTaskAction = async (req, res) => {
   try {
-    const { action, payload } = req.body; // payload = reason, deadline change etc
+    const { action, payload } = req.body;
 
-    const updatedTask = await taskService.performTaskAction(
+    const updatedTask = await taskactionservice.performTaskAction(
       req.params.taskId,
       action,
       req.user,
-      req.user.role,
+      req.token,   // ✅ token instead of role
       payload
     );
 
-    return res.status(200).json({
-      success: true,
-      data: updatedTask,
-    });
+    res.json({ success: true, data: updatedTask });
 
   } catch (err) {
     console.error("TASK ACTION ERROR:", err.message);
-
-    return res.status(400).json({
-      success: false,
-      message: err.message,
-    });
+    res.status(400).json({ success: false, message: err.message });
   }
 };
 

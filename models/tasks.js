@@ -91,6 +91,19 @@ const Task = sequelize.define("Task", {
     type: DataTypes.BOOLEAN,
     defaultValue: false,
   },
+  submittedAt: DataTypes.DATE,
+
+blockReason: DataTypes.TEXT,
+
+rejectionReason: DataTypes.TEXT,
+
+negotiationRequested: {
+  type: DataTypes.BOOLEAN,
+  defaultValue: false,
+},
+
+proposedDeadline: DataTypes.DATE,
+
 }, {
   tableName: "tasks",
   timestamps: true,

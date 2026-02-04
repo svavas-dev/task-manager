@@ -1,3 +1,6 @@
+const sequelize = require("../config/db");
+const { DataTypes } = require("sequelize");
+
 const TaskComment = sequelize.define("TaskComment", {
   id: {
     type: DataTypes.UUID,
@@ -25,3 +28,4 @@ const TaskComment = sequelize.define("TaskComment", {
   tableName: "task_comments",
   timestamps: true,
 });
+module.exports = TaskComment

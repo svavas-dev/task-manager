@@ -13,7 +13,16 @@ app.use(express.json());
 require("./cron/deadline.cron");
 
 app.use("/api/tasks", taskRoutes);
-
+sequelize.sync({ alter: true })   // auto-update tables safely
+  .then(() => {
+    console.log("✅ Models synced");
+    app.listen(process.env.PORT || 7000, () => {
+      console.log(`🚀 TMS running on port ${process.env.PORT || 7000}`);
+    });
+  })
+  .catch(err => {
+    console.error("❌ DB sync failed:", err);
+  });
 app.get("/", (req, res) => {
   res.send("TMS is running...");
 });
