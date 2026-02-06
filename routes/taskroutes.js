@@ -10,8 +10,7 @@ const upload = multer({ dest: "uploads/" });
 // Create Task
 router.post(
   "/",
-  authMiddleware,          
-     
+  authMiddleware,           
   taskController.createTask 
 );
 
@@ -25,7 +24,7 @@ router.post("/:taskId/action", authMiddleware, taskController.performTaskAction)
 
 
 
-// Upload attachment
+
 router.post(
   "/:taskId/attachments",
   authMiddleware,
