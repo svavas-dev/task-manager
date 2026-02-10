@@ -1,5 +1,6 @@
 const taskactionservice = require("../service/taskaction.service");
 const taskService = require("../service/task.service")
+const taskRepo = require("../repository/task.repo");
 exports.createTask = async (req, res) => {
   try {
     const task = await taskService.createTask(
@@ -111,18 +112,25 @@ exports.getTasksByStatus = async (req, res) => {
   }
 };
 
+// controller/task.controller.js
+
+
+
 exports.getTaskDetail = async (req, res) => {
   try {
-    const task = await taskService.getTaskDetail(
-      req.params.taskId,
-      req.user,
-      req.token
-    );
-    res.json({ success: true, data: task });
+    const taskId = req.params.taskId;
+    const user = req.user;
+    const token = req.token;
+
+    const result = await taskService.getTaskDetail(taskId, user, token);
+
+    res.status(200).json({ success: true, data: result });
   } catch (err) {
-    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+    console.error("GET TASK DETAIL ERROR:", err.message);
+    res.status(500).json({ success: false, message: err.message });
   }
 };
+
 
 exports.performTaskAction = async (req, res) => {
   try {
@@ -164,6 +172,7 @@ exports.convertOutcomeToSubtask = async (req, res) => {
   try {
     const { taskId, index } = req.params;
     const userId = req.user.id;
+console.log("PARENT FOUND:", parent?.id);
 
     const subtask = await taskService.convertOutcomeToSubtask(
       taskId,

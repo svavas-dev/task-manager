@@ -219,23 +219,53 @@ exports.getTasksByStatus = async (projectId, status, user, token) => {
 /* =====================================================
    GET TASK DETAIL
 ===================================================== */
+// services/task.service.js
+
 exports.getTaskDetail = async (taskId, user, token) => {
-  try {
-    const task = await taskRepo.findById(taskId);
-    if (!task) throw new Error("Task not found");
+  const task = await taskRepo.findByIdWithRelations(taskId);
+  if (!task) throw new Error("Task not found");
 
-    const role = await getRoleSafe(task.projectId, user.id, token);
+  const role = await getRoleSafe(task.projectId, user.id, token);
 
-    if (role === "TEAM_LEAD") return task;
-    if (task.assigneeIds?.includes(user.id)) return task;
+  const isAssignee = task.assigneeIds
+    ?.map(String)
+    .includes(String(user.id));
 
+  if (role !== "TEAM_LEAD" && !isAssignee) {
     throw new Error("Access denied");
-
-  } catch (err) {
-    console.error("GET TASK DETAIL ERROR:", err.message);
-    throw err;
   }
+
+  const [members, csfs] = await Promise.all([
+    pisService.getProjectMembers(task.projectId, token),
+    pisService.getProjectCSFs(task.projectId, token),
+  ]);
+
+  const assignees = members.filter(m =>
+    task.assigneeIds?.map(String).includes(String(m.id))
+  );
+
+  const csf = csfs.find(c => c.id === task.csfId);
+
+  return {
+    ...task.toJSON(),
+    assignees: assignees.map(a => ({
+      id: a.id,
+      name: a.name,
+      role: a.role,
+    })),
+    csf: csf ? { id: csf.id, name: csf.objective || csf.name } : null,
+    timeline: {
+      start: task.startDate || task.createdAt,
+      end: task.deadline,
+      duration: Math.ceil(
+        (new Date(task.deadline) - new Date(task.createdAt)) /
+        (1000 * 60 * 60 * 24)
+      ),
+    },
+  };
 };
+
+
 exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
   // 1️⃣ Fetch parent task
   const parent = await Task.findByPk(taskId);

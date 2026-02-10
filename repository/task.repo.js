@@ -1,4 +1,12 @@
-const Task = require("../models/tasks");
+const { 
+  Task, 
+  TaskComment, 
+  TaskAttachment, 
+  TaskVersion 
+} = require("../models");
+
+ // wherever your user model is
+
 const { Op, fn, col, where } = require("sequelize");
 
 exports.findAssignedTasks = (projectId, userId) =>
@@ -44,5 +52,18 @@ exports.findByProject = async (projectId) => {
 exports.findByStatus = (projectId, status) =>
   Task.findAll({ where: { projectId, status } });
 
+
+
+
+exports.findByIdWithRelations = async (taskId) => {
+  return Task.findByPk(taskId, {
+    include: [
+      { model: Task, as: "subtasks" }, // keep
+      { model: TaskComment, as: "comments" },
+      { model: TaskAttachment, as: "attachments" },
+      { model: TaskVersion, as: "versions" },
+    ],
+  });
+};
 
 exports.findById = (taskId) => Task.findByPk(taskId);
