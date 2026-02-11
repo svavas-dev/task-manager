@@ -6,19 +6,44 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     // ==========================
     // 🟢 SUBMIT WORK
     // ==========================
-    case "SUBMIT_WORK":
-      if (!payload?.workDescription)
-        throw new Error("Work description required");
 
-      // Save submission as comment (your system uses history log pattern)
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `📝 WORK SUBMITTED:\n${payload.workDescription}\nNotes: ${payload.notes || "None"}`,
-      });
 
-      break;
+    case "SUBMIT_WORK": {
 
+  // 🔒 PARENT VALIDATION
+  if (task.level === 0) {  // Parent task
+
+    const subtasks = await Task.findAll({
+      where: { parentTaskId: task.id }
+    });
+
+    if (subtasks.length) {
+      const notReady = subtasks.filter(t =>
+        !["UNDER_REVIEW", "COMPLETED"].includes(t.status)
+      );
+
+      if (notReady.length) {
+        throw new Error(
+          "All subtasks must be submitted before parent task submission"
+        );
+      }
+    }
+  }
+
+  // Existing submission logic
+  if (!payload?.workDescription)
+    throw new Error("Work description required");
+
+  await TaskComment.create({
+    taskId: task.id,
+    userId: user.id,
+    message: `📝 WORK SUBMITTED:\n${payload.workDescription}`
+  });
+
+  break;
+}
+
+  
     // ==========================
     // 🔴 BLOCKER
     // ==========================
