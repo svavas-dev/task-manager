@@ -89,22 +89,25 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
     if (role !== "TEAM_LEAD")
       throw new Error("Only leaders can view all tasks");
 
-    // 1️⃣ Fetch raw tasks
+    /* 1️⃣ Fetch raw tasks */
     const tasks = await taskRepo.findByProject(projectId);
 
-    // 2️⃣ Fetch enrichment data from PIS
+    /* 2️⃣ Fetch enrichment data */
     const [members, csfs] = await Promise.all([
       pisService.getProjectMembers(projectId, token),
       pisService.getProjectCSFs(projectId, token),
     ]);
 
-    // 3️⃣ Convert DB tasks → View Model
-    const enrichedTasks = tasks.map((task) => {
+    /* 3️⃣ Build Task Map */
+    const taskMap = {};
+    const rootTasks = [];
+
+    tasks.forEach((task) => {
       const assigneeId = task.assigneeIds?.[0] || null;
       const member = members.find((m) => m.id === assigneeId);
       const csf = csfs.find((c) => c.id === task.csfId);
 
-      return {
+      taskMap[task.id] = {
         id: task.id,
         title: task.title,
         description: task.description,
@@ -114,35 +117,44 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
         priority: task.priority.toLowerCase(),
 
         assignee: member
-          ? {
-              id: member.id,
-              name: member.name,
-              role: member.role,
-            }
+          ? { id: member.id, name: member.name, role: member.role }
           : null,
 
         startDate: task.startDate,
-        endDate: task.deadline, // 🔥 FIXED
+        endDate: task.deadline,
 
         csf: csf
-          ? {
-              id: csf.id,
-              name: csf.objective || csf.name,
-            }
+          ? { id: csf.id, name: csf.objective || csf.name }
           : null,
+
+        level: task.level,
+        parentTaskId: task.parentTaskId,
 
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
+
+        subtasks: [], // 🔥 KEY FIELD
       };
     });
 
-    return enrichedTasks;
+    /* 4️⃣ Construct Hierarchy */
+    Object.values(taskMap).forEach((task) => {
+      if (task.parentTaskId && taskMap[task.parentTaskId]) {
+        taskMap[task.parentTaskId].subtasks.push(task);
+      } else {
+        rootTasks.push(task);
+      }
+    });
+
+    /* 5️⃣ Return ONLY root tasks (children nested) */
+    return rootTasks;
 
   } catch (err) {
     console.error("💥 GET ALL TASKS SERVICE ERROR:", err.message);
     throw err;
   }
 };
+
 
 /* =====================================================
    GET MY ASSIGNED TASKS
@@ -153,24 +165,51 @@ exports.getMyAssignedTasks = async (projectId, user, token) => {
 
   const tasks = await taskRepo.findAssignedTasks(projectId, user.id);
 
-  return tasks.map(t => ({
-    id: t.id,
-    projectId: t.projectId,
-    csfId: t.csfId,
-    creatorId: t.creatorId,
-    assigneeIds: [], // optional — not required in My Tasks view
-    title: t.title,
-    description: t.description,
-    expectedOutcome: t.expectedOutcome || [],
-    priority: t.priority,
-    status: t.status,
-    progress: t.progress || 0,
-    isAtRisk: t.isAtRisk,
-    deadline: t.deadline,
-    createdAt: t.createdAt,
-    updatedAt: t.updatedAt
-  }));
+  const taskMap = {};
+  const result = [];
+
+  // 1️⃣ Normalize tasks
+  tasks.forEach(t => {
+    taskMap[t.id] = {
+      id: t.id,
+      projectId: t.projectId,
+      csfId: t.csfId,
+      creatorId: t.creatorId,
+      title: t.title,
+      description: t.description,
+      expectedOutcome: t.expectedOutcome || [],
+      priority: t.priority,
+      status: t.status,
+      progress: t.progress || 0,
+      isAtRisk: t.isAtRisk,
+      deadline: t.deadline,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      parentTaskId: t.parentTaskId,
+      level: t.level,
+      subtasks: [],
+    };
+  });
+
+  // 2️⃣ Attach subtasks IF parent also assigned
+  Object.values(taskMap).forEach(task => {
+    if (task.parentTaskId && taskMap[task.parentTaskId]) {
+      taskMap[task.parentTaskId].subtasks.push(task);
+    }
+  });
+
+  // 3️⃣ Decide what becomes top-level in My Tasks
+  Object.values(taskMap).forEach(task => {
+    const parentAlsoAssigned = task.parentTaskId && taskMap[task.parentTaskId];
+
+    if (!task.parentTaskId || !parentAlsoAssigned) {
+      result.push(task);
+    }
+  });
+
+  return result;
 };
+
 /* =====================================================
    GET PERSONAL TASKS FOR USER DASH
 ===================================================== */
@@ -185,14 +224,45 @@ exports.getMyPersonalTasks = async (user) => {
       Sequelize.fn(
         "JSON_CONTAINS",
         Sequelize.col("assigneeIds"),
-        JSON.stringify(user.id)   // 🔥 Important
+        JSON.stringify(user.id)
       ),
       1
     ),
     order: [["createdAt", "DESC"]],
+    raw: true
   });
 
-  return tasks;
+  const taskMap = {};
+  const result = [];
+
+  // 1️⃣ Normalize
+  tasks.forEach(t => {
+    taskMap[t.id] = {
+      ...t,
+      expectedOutcome: t.expectedOutcome || [],
+      progress: t.progress || 0,
+      isAtRisk: t.isAtRisk || false,
+      subtasks: []
+    };
+  });
+
+  // 2️⃣ Attach children if parent is also assigned
+  Object.values(taskMap).forEach(task => {
+    if (task.parentTaskId && taskMap[task.parentTaskId]) {
+      taskMap[task.parentTaskId].subtasks.push(task);
+    }
+  });
+
+  // 3️⃣ Determine top-level tasks
+  Object.values(taskMap).forEach(task => {
+    const parentAssigned = task.parentTaskId && taskMap[task.parentTaskId];
+
+    if (!task.parentTaskId || !parentAssigned) {
+      result.push(task);
+    }
+  });
+
+  return result;
 };
 
 
@@ -235,9 +305,13 @@ exports.getTaskDetail = async (taskId, user, token) => {
     throw new Error("Access denied");
   }
 
-  const [members, csfs] = await Promise.all([
+  const [members, csfs, subtasks, parentTask] = await Promise.all([
     pisService.getProjectMembers(task.projectId, token),
     pisService.getProjectCSFs(task.projectId, token),
+    Task.findAll({ where: { parentTaskId: task.id }, raw: true }),
+    task.parentTaskId
+      ? Task.findByPk(task.parentTaskId, { raw: true })
+      : null,
   ]);
 
   const assignees = members.filter(m =>
@@ -248,12 +322,33 @@ exports.getTaskDetail = async (taskId, user, token) => {
 
   return {
     ...task.toJSON(),
+
     assignees: assignees.map(a => ({
       id: a.id,
       name: a.name,
       role: a.role,
     })),
+
     csf: csf ? { id: csf.id, name: csf.objective || csf.name } : null,
+
+    parentTask: parentTask
+      ? {
+          id: parentTask.id,
+          title: parentTask.title,
+          status: parentTask.status,
+          progress: parentTask.progress,
+        }
+      : null,
+
+    subtasks: subtasks.map(st => ({
+      id: st.id,
+      title: st.title,
+      status: st.status,
+      progress: st.progress,
+      isAtRisk: st.isAtRisk,
+      deadline: st.deadline,
+    })),
+
     timeline: {
       start: task.startDate || task.createdAt,
       end: task.deadline,
@@ -266,73 +361,97 @@ exports.getTaskDetail = async (taskId, user, token) => {
 };
 
 
+
+const sequelize = require("../config/db");
+
 exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
-  // 1️⃣ Fetch parent task
-  const parent = await Task.findByPk(taskId);
+  return await sequelize.transaction(async (t) => {
 
-  if (!parent) {
-    throw new Error("Parent task not found");
-  }
+    const parent = await Task.findByPk(taskId, { transaction: t, lock: true });
+    if (!parent) throw new Error("Parent task not found");
 
-  // Must be a parent task
-  if (parent.level !== 0) {
-    throw new Error("Only parent tasks have expected outcomes");
-  }
+    if (parent.level !== 0)
+      throw new Error("Only parent tasks have expected outcomes");
 
-  // 2️⃣ Permission: only assignees can break outcomes
-  if (!parent.assigneeIds.includes(userId)) {
-    throw new Error("You are not assigned to this task");
-  }
+    if (!parent.assigneeIds.includes(userId))
+      throw new Error("You are not assigned to this task");
 
-  // 3️⃣ Validate outcome index
-  const outcome = parent.expectedOutcome[index];
-  if (!outcome) {
-    throw new Error("Invalid outcome index");
-  }
+    if (!Array.isArray(parent.expectedOutcome))
+      throw new Error("Task outcomes are not structured correctly");
 
-  // 4️⃣ Prevent duplicate subtask creation
-  const existing = await Task.findOne({
-    where: {
+    const outcome = String(parent.expectedOutcome[index] || "").trim();
+    if (!outcome) throw new Error("Invalid outcome index");
+
+    const existing = await Task.findOne({
+      where: {
+        parentTaskId: parent.id,
+        derivedFromOutcomeIndex: index,
+      },
+      transaction: t,
+      lock: true
+    });
+
+    if (existing)
+      throw new Error("This outcome is already converted to a subtask");
+
+    const subtask = await Task.create({
+      projectId: parent.projectId,
+      csfId: parent.csfId,
+      creatorId: userId,
+      assigneeIds: [userId],
+      title: outcome,
+      description: `Derived from outcome of parent task: ${parent.title}`,
+      priority: parent.priority,
       parentTaskId: parent.id,
+      level: 1,
       derivedFromOutcomeIndex: index,
-    },
+      deadline: parent.deadline,
+      status: "ASSIGNED",
+      expectedOutcome: [],
+      progress: 0,
+      isAtRisk: false
+    }, { transaction: t });
+
+    // 🔥 Sync parent after adding child
+    await syncParentFromSubtasks(parent.id);
+
+    return subtask;
   });
-
-  if (existing) {
-    throw new Error("This outcome is already converted to a subtask");
-  }
-
-  // 5️⃣ Create subtask
-  const subtask = await Task.create({
-    projectId: parent.projectId,
-    csfId: parent.csfId,
-    creatorId: userId,
-    assigneeIds: [userId],
-    title: outcome,
-    description: `Derived from outcome of parent task: ${parent.title}`,
-    priority: parent.priority,
-    parentTaskId: parent.id,
-    level: parent.level + 1,
-    derivedFromOutcomeIndex: index,
-    deadline: parent.deadline,
-    status: "ASSIGNED",
-  });
-
-  return subtask;
 };
 
 /* ===============================================
    GET SUBTASKS
 =============================================== */
 exports.getSubtasks = async (taskId) => {
-  const parent = await Task.findByPk(taskId);
+  const parent = await Task.findByPk(taskId, { raw: true });
   if (!parent) throw new Error("Parent task not found");
 
-  return await Task.findAll({
+  const subtasks = await Task.findAll({
     where: { parentTaskId: taskId },
     order: [["createdAt", "ASC"]],
+    raw: true,
   });
+
+  return {
+    parent: {
+      id: parent.id,
+      title: parent.title,
+      status: parent.status,
+      progress: parent.progress,
+      deadline: parent.deadline,
+    },
+    subtasks: subtasks.map(st => ({
+      id: st.id,
+      title: st.title,
+      status: st.status,
+      progress: st.progress,
+      isAtRisk: st.isAtRisk,
+      deadline: st.deadline,
+      derivedFromOutcomeIndex: st.derivedFromOutcomeIndex,
+    })),
+  };
 };
+
 
 /* ===============================================
    GET OUTCOME STATUS
