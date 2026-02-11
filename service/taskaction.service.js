@@ -93,7 +93,7 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     if (!task) throw new Error("Task not found");
 
     /* =====================================================
-       2️⃣ AUTH CHECK
+       2️⃣ AUTHORIZATION
     ===================================================== */
     const role = await getRoleSafe(task.projectId, user.id, token);
     if (!role) throw new Error("User not part of project");
@@ -103,74 +103,47 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
       throw new Error("You are not assigned to this task");
 
     /* =====================================================
-       3️⃣ WORKFLOW
+       3️⃣ PRE-VALIDATION FOR DEPENDENT LOGIC
     ===================================================== */
     const currentStatus = task.status;
-    const nextStatus = getNextStatus(currentStatus, action, role);
 
-    await saveTaskVersion(task, user.id, `${action}: ${currentStatus} → ${nextStatus}`);
-    await applyActionEffects(task, action, payload, user);
+    // 🚨 SUBTASK SUBMISSION BARRIER
+    if (action === "SUBMIT_WORK" && task.level === 1 && task.parentTaskId) {
+      const siblings = await Task.findAll({
+        where: { parentTaskId: task.parentTaskId }
+      });
 
-    /* =====================================================
-       4️⃣ AUTO OUTCOME → SUBTASK BREAKDOWN
-    ===================================================== */
-    if (action === "ACCEPT_TASK" && task.level === 0) {
-      console.log("🧩 Breaking outcomes into subtasks...");
+      const notReady = siblings.filter(t =>
+        t.id !== task.id &&
+        !["UNDER_REVIEW", "COMPLETED"].includes(t.status)
+      );
 
-      let outcomes = Array.isArray(task.expectedOutcome)
-        ? task.expectedOutcome
-        : [];
-
-      outcomes = outcomes.flat(Infinity).filter(Boolean);
-
-      console.log("🧾 Normalized outcomes:", outcomes);
-
-      for (let i = 0; i < outcomes.length; i++) {
-        const title = String(outcomes[i]).trim();
-        if (!title) continue;
-
-        const exists = await Task.findOne({
-          where: {
-            parentTaskId: task.id,
-            derivedFromOutcomeIndex: i,
-          },
-        });
-
-        if (exists) {
-          console.log("⚠️ Subtask already exists for index:", i);
-          continue;
-        }
-
-        try {
-          const subtask = await Task.create({
-            projectId: task.projectId,
-            csfId: task.csfId || null,
-            creatorId: user.id,
-            assigneeIds: [user.id],
-            title: title,
-            description: `Derived from parent task: ${task.title}`,
-            priority: task.priority || "MEDIUM",
-            parentTaskId: task.id,
-            level: 1,
-            derivedFromOutcomeIndex: i,
-            deadline: task.deadline || null,
-            status: "ASSIGNED",
-            expectedOutcome: [],
-            progress: 0,
-            isAtRisk: false
-          });
-
-          console.log("✅ SUBTASK CREATED:", subtask.id);
-
-        } catch (err) {
-          console.error("❌ SUBTASK CREATION FAILED:", err.message);
-          throw err;
-        }
+      if (notReady.length) {
+        throw new Error("All subtasks must be submitted before review");
       }
     }
 
     /* =====================================================
-       5️⃣ SAVE TASK STATUS
+       4️⃣ DETERMINE NEXT STATE (only after validation)
+    ===================================================== */
+    const nextStatus = getNextStatus(currentStatus, action, role);
+
+    /* =====================================================
+       5️⃣ SAVE VERSION SNAPSHOT
+    ===================================================== */
+    await saveTaskVersion(
+      task,
+      user.id,
+      `${action}: ${currentStatus} → ${nextStatus}`
+    );
+
+    /* =====================================================
+       6️⃣ APPLY SIDE EFFECTS (comments, logs, flags)
+    ===================================================== */
+    await applyActionEffects(task, action, payload, user);
+
+    /* =====================================================
+       7️⃣ UPDATE TASK STATUS
     ===================================================== */
     task.status = nextStatus;
     task.lastUpdatedBy = user.id;
@@ -178,7 +151,44 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     await task.save();
 
     /* =====================================================
-       6️⃣ SYNC PARENT IF THIS IS SUBTASK
+       8️⃣ AUTO CREATE SUBTASKS FROM OUTCOME
+    ===================================================== */
+    if (action === "ACCEPT_TASK" && task.level === 0) {
+      let outcomes = Array.isArray(task.expectedOutcome)
+        ? task.expectedOutcome.flat(Infinity).filter(Boolean)
+        : [];
+
+      for (let i = 0; i < outcomes.length; i++) {
+        const title = String(outcomes[i]).trim();
+        if (!title) continue;
+
+        const exists = await Task.findOne({
+          where: { parentTaskId: task.id, derivedFromOutcomeIndex: i }
+        });
+        if (exists) continue;
+
+        await Task.create({
+          projectId: task.projectId,
+          csfId: task.csfId || null,
+          creatorId: user.id,
+          assigneeIds: [user.id],
+          title,
+          description: `Derived from parent task: ${task.title}`,
+          priority: task.priority || "MEDIUM",
+          parentTaskId: task.id,
+          level: 1,
+          derivedFromOutcomeIndex: i,
+          deadline: task.deadline || null,
+          status: "ASSIGNED",
+          expectedOutcome: [],
+          progress: 0,
+          isAtRisk: false
+        });
+      }
+    }
+
+    /* =====================================================
+       9️⃣ SYNC PARENT STATUS FROM SUBTASKS
     ===================================================== */
     if (task.parentTaskId) {
       await syncParentFromSubtasks(task.parentTaskId);

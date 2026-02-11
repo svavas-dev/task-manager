@@ -1,4 +1,4 @@
-const { TaskComment, TaskAttachment } = require("../models");
+const { Task, TaskComment, TaskAttachment } = require("../models");
 
 exports.applyActionEffects = async (task, action, payload, user) => {
   switch (action) {
@@ -8,29 +8,7 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     // ==========================
 
 
-    case "SUBMIT_WORK": {
-
-  // 🔒 PARENT VALIDATION
-  if (task.level === 0) {  // Parent task
-
-    const subtasks = await Task.findAll({
-      where: { parentTaskId: task.id }
-    });
-
-    if (subtasks.length) {
-      const notReady = subtasks.filter(t =>
-        !["UNDER_REVIEW", "COMPLETED"].includes(t.status)
-      );
-
-      if (notReady.length) {
-        throw new Error(
-          "All subtasks must be submitted before parent task submission"
-        );
-      }
-    }
-  }
-
-  // Existing submission logic
+ case "SUBMIT_WORK": {
   if (!payload?.workDescription)
     throw new Error("Work description required");
 
@@ -42,6 +20,7 @@ exports.applyActionEffects = async (task, action, payload, user) => {
 
   break;
 }
+
 
   
     // ==========================
