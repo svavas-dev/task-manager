@@ -111,6 +111,15 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     if (!task) throw new Error("Task not found");
 
     /* =====================================================
+       🔒 PARENT REVIEW STATE LOCK
+       Parents cannot manually enter review states
+    ===================================================== */
+    const derivedOnlyActions = ["SUBMIT_WORK", "APPROVE_WORK", "REJECT_WORK"];
+    if (task.level === 0 && derivedOnlyActions.includes(action)) {
+      throw new Error("Parent task status is controlled automatically by its subtasks");
+    }
+
+    /* =====================================================
        2️⃣ AUTHORIZATION
     ===================================================== */
     const role = await getRoleSafe(task.projectId, user.id, token);
@@ -121,7 +130,7 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
       throw new Error("You are not assigned to this task");
 
     /* =====================================================
-       3️⃣ PRE-VALIDATION FOR DEPENDENT LOGIC
+       3️⃣ PRE-VALIDATION (DEPENDENCY LOGIC)
     ===================================================== */
     const currentStatus = task.status;
 
@@ -142,7 +151,7 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     }
 
     /* =====================================================
-       4️⃣ DETERMINE NEXT STATE (only after validation)
+       4️⃣ DETERMINE NEXT STATE
     ===================================================== */
     const nextStatus = getNextStatus(currentStatus, action, role);
 
@@ -156,7 +165,7 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     );
 
     /* =====================================================
-       6️⃣ APPLY SIDE EFFECTS (comments, logs, flags)
+       6️⃣ APPLY SIDE EFFECTS
     ===================================================== */
     await applyActionEffects(task, action, payload, user);
 
@@ -220,4 +229,3 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     throw err;
   }
 };
-
