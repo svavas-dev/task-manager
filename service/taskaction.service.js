@@ -48,24 +48,42 @@ const syncParentFromSubtasks = async (parentId) => {
 
   const statuses = subtasks.map(t => t.status);
 
+  /* -------- PROGRESS -------- */
   parent.progress = Math.round(
     subtasks.reduce((s, t) => s + (t.progress || 0), 0) / subtasks.length
   );
 
+  /* -------- STATUS ROLLUP -------- */
   const allCompleted = statuses.every(s => s === "COMPLETED");
   const anyBlocked = statuses.includes("BLOCKED");
   const anyInProgress = statuses.includes("IN_PROGRESS");
   const anyAssigned = statuses.includes("ASSIGNED");
 
-  if (allCompleted) parent.status = "COMPLETED";
-  else if (anyBlocked) parent.status = "BLOCKED";
-  else if (anyInProgress) parent.status = "IN_PROGRESS";
-  else if (anyAssigned) parent.status = "ASSIGNED";
-  else parent.status = "ACCEPTED";
+  // ⭐ REVIEW = every subtask is either completed or submitted
+  const allReadyForReview =
+    statuses.every(s => ["UNDER_REVIEW", "COMPLETED"].includes(s)) &&
+    statuses.includes("UNDER_REVIEW");
 
+  if (allCompleted) {
+    parent.status = "COMPLETED";
+  } else if (anyBlocked) {
+    parent.status = "BLOCKED";
+  } else if (allReadyForReview) {
+    parent.status = "UNDER_REVIEW";
+  } else if (anyInProgress) {
+    parent.status = "IN_PROGRESS";
+  } else if (anyAssigned) {
+    parent.status = "ASSIGNED";
+  } else {
+    parent.status = "ACCEPTED";
+  }
+
+  /* -------- RISK -------- */
   parent.isAtRisk = subtasks.some(t => t.isAtRisk);
+
   await parent.save();
 };
+
 
 /* =====================================================
    ROLE FETCH WRAPPER

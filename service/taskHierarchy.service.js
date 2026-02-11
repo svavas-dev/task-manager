@@ -17,19 +17,28 @@ exports.syncParentFromSubtasks = async (parentId) => {
   parent.progress = Math.round(avgProgress);
 
   /* ---------------- STATUS ---------------- */
-  const statuses = subtasks.map(t => t.status);
+ /* ---------------- STATUS ---------------- */
+const statuses = subtasks.map(t => t.status);
 
-  if (statuses.every(s => s === "COMPLETED")) {
-    parent.status = "COMPLETED";
-  } else if (statuses.includes("BLOCKED")) {
-    parent.status = "BLOCKED";
-  } else if (statuses.includes("IN_PROGRESS")) {
-    parent.status = "IN_PROGRESS";
-  } else if (statuses.every(s => s === "ASSIGNED")) {
-    parent.status = "ASSIGNED";
-  } else {
-    parent.status = "ACCEPTED";
-  }
+const allCompleted = statuses.every(s => s === "COMPLETED");
+const allReview = statuses.every(s => s === "UNDER_REVIEW" || s === "COMPLETED");
+const anyBlocked = statuses.includes("BLOCKED");
+const anyInProgress = statuses.includes("IN_PROGRESS");
+const anyAssigned = statuses.includes("ASSIGNED");
+
+if (allCompleted) {
+  parent.status = "COMPLETED";
+} else if (anyBlocked) {
+  parent.status = "BLOCKED";
+} else if (allReview) {
+  parent.status = "UNDER_REVIEW";   // ⭐ THIS FIXES YOUR ISSUE
+} else if (anyInProgress) {
+  parent.status = "IN_PROGRESS";
+} else if (anyAssigned) {
+  parent.status = "ASSIGNED";
+} else {
+  parent.status = "ACCEPTED";
+}
 
   /* ---------------- RISK ---------------- */
   const risk = subtasks.some(t => t.isAtRisk);
