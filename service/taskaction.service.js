@@ -39,6 +39,7 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
 /* =====================================================
    PARENT SYNC FROM SUBTASKS
 ===================================================== */
+
 const syncParentFromSubtasks = async (parentId) => {
   const parent = await Task.findByPk(parentId);
   if (!parent) return;
@@ -53,37 +54,28 @@ const syncParentFromSubtasks = async (parentId) => {
     subtasks.reduce((s, t) => s + (t.progress || 0), 0) / subtasks.length
   );
 
-  /* -------- STATUS ROLLUP -------- */
+  /* -------- STATUS ROLLUP (NO REVIEW CONTROL) -------- */
   const allCompleted = statuses.every(s => s === "COMPLETED");
   const anyBlocked = statuses.includes("BLOCKED");
   const anyInProgress = statuses.includes("IN_PROGRESS");
   const anyAssigned = statuses.includes("ASSIGNED");
 
-  // ⭐ REVIEW = every subtask is either completed or submitted
-  const allReadyForReview =
-    statuses.every(s => ["UNDER_REVIEW", "COMPLETED"].includes(s)) &&
-    statuses.includes("UNDER_REVIEW");
-
   if (allCompleted) {
     parent.status = "COMPLETED";
   } else if (anyBlocked) {
     parent.status = "BLOCKED";
-  } else if (allReadyForReview) {
-    parent.status = "UNDER_REVIEW";
   } else if (anyInProgress) {
     parent.status = "IN_PROGRESS";
   } else if (anyAssigned) {
     parent.status = "ASSIGNED";
-  } else {
-    parent.status = "ACCEPTED";
   }
+  // 🚫 Do NOT touch READY_FOR_REVIEW or UNDER_REVIEW
 
   /* -------- RISK -------- */
   parent.isAtRisk = subtasks.some(t => t.isAtRisk);
 
   await parent.save();
 };
-
 
 /* =====================================================
    ROLE FETCH WRAPPER
@@ -99,29 +91,35 @@ const getRoleSafe = async (projectId, userId, token) => {
 /* =====================================================
    PERFORM TASK ACTION (MAIN ENGINE)
 ===================================================== */
+
+const normalizeStatus = (status) => {
+  return String(status).toUpperCase();
+};
+
 exports.performTaskAction = async (taskId, action, user, token, payload = {}) => {
   console.log("\n=========== TASK ACTION START ===========");
   console.log("Task:", taskId, "Action:", action, "User:", user.id);
 
   try {
-    /* =====================================================
-       1️⃣ LOAD TASK
-    ===================================================== */
     const task = await Task.findByPk(taskId);
     if (!task) throw new Error("Task not found");
 
-    /* =====================================================
-       🔒 PARENT REVIEW STATE LOCK
-       Parents cannot manually enter review states
-    ===================================================== */
-    const derivedOnlyActions = ["SUBMIT_WORK", "APPROVE_WORK", "REJECT_WORK"];
-    if (task.level === 0 && derivedOnlyActions.includes(action)) {
-      throw new Error("Parent task status is controlled automatically by its subtasks");
+    /* ===============================
+       BASIC HIERARCHY GUARDS
+    =============================== */
+
+    if (task.level === 0 && action === "SUBMIT_WORK") {
+      throw new Error("Parent tasks cannot submit work directly");
     }
 
-    /* =====================================================
-       2️⃣ AUTHORIZATION
-    ===================================================== */
+    if (task.level === 1 && action === "MARK_AS_DONE") {
+      throw new Error("Only parent tasks can be marked as done");
+    }
+
+    /* ===============================
+       AUTHORIZATION
+    =============================== */
+
     const role = await getRoleSafe(task.projectId, user.id, token);
     if (!role) throw new Error("User not part of project");
 
@@ -129,59 +127,83 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
     if (role === "TEAM_MEMBER" && !isAssignee)
       throw new Error("You are not assigned to this task");
 
-    /* =====================================================
-       3️⃣ PRE-VALIDATION (DEPENDENCY LOGIC)
-    ===================================================== */
-    const currentStatus = task.status;
+    /* ===============================
+       ✅ CORRECT MARK_AS_DONE VALIDATION
+    =============================== */
 
-    // 🚨 SUBTASK SUBMISSION BARRIER
-    if (action === "SUBMIT_WORK" && task.level === 1 && task.parentTaskId) {
-      const siblings = await Task.findAll({
-        where: { parentTaskId: task.parentTaskId }
+    if (action === "MARK_AS_DONE") {
+      const subtasks = await Task.findAll({
+        where: { parentTaskId: task.id }
       });
 
-      const notReady = siblings.filter(t =>
-        t.id !== task.id &&
-        !["UNDER_REVIEW", "COMPLETED"].includes(t.status)
+      if (!subtasks.length)
+        throw new Error("Parent task has no subtasks");
+
+      console.log("Subtask statuses:", subtasks.map(s => s.status));
+
+      const incomplete = subtasks.filter(st =>
+        normalizeStatus(st.status) !== "SUBMITTED"
       );
 
-      if (notReady.length) {
-        throw new Error("All subtasks must be submitted before review");
+      if (incomplete.length) {
+        throw new Error(
+          "All subtasks must be submitted before marking parent as done"
+        );
       }
     }
 
-    /* =====================================================
-       4️⃣ DETERMINE NEXT STATE
-    ===================================================== */
+    /* ===============================
+       STATE MACHINE
+    =============================== */
+
+    const currentStatus = task.status;
     const nextStatus = getNextStatus(currentStatus, action, role);
 
-    /* =====================================================
-       5️⃣ SAVE VERSION SNAPSHOT
-    ===================================================== */
     await saveTaskVersion(
       task,
       user.id,
       `${action}: ${currentStatus} → ${nextStatus}`
     );
 
-    /* =====================================================
-       6️⃣ APPLY SIDE EFFECTS
-    ===================================================== */
     await applyActionEffects(task, action, payload, user);
 
-    /* =====================================================
-       7️⃣ UPDATE TASK STATUS
-    ===================================================== */
     task.status = nextStatus;
     task.lastUpdatedBy = user.id;
     task.lastAction = action;
     await task.save();
 
-    /* =====================================================
-       8️⃣ AUTO CREATE SUBTASKS FROM OUTCOME
-    ===================================================== */
+    /* ===============================
+       DOWNWARD PROPAGATION
+    =============================== */
+
+    if (task.level === 0) {
+      const subtasks = await Task.findAll({
+        where: { parentTaskId: task.id }
+      });
+
+      for (const subtask of subtasks) {
+
+        if (action === "ACCEPT_TASK" && subtask.status === "ASSIGNED") {
+          subtask.status = "ACCEPTED";
+        }
+
+        if (
+          action === "START_WORK" &&
+          ["ASSIGNED", "ACCEPTED"].includes(subtask.status)
+        ) {
+          subtask.status = "IN_PROGRESS";
+        }
+
+        await subtask.save();
+      }
+    }
+
+    /* ===============================
+       AUTO CREATE SUBTASKS
+    =============================== */
+
     if (action === "ACCEPT_TASK" && task.level === 0) {
-      let outcomes = Array.isArray(task.expectedOutcome)
+      const outcomes = Array.isArray(task.expectedOutcome)
         ? task.expectedOutcome.flat(Infinity).filter(Boolean)
         : [];
 
@@ -214,9 +236,10 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
       }
     }
 
-    /* =====================================================
-       9️⃣ SYNC PARENT STATUS FROM SUBTASKS
-    ===================================================== */
+    /* ===============================
+       UPWARD SYNC
+    =============================== */
+
     if (task.parentTaskId) {
       await syncParentFromSubtasks(task.parentTaskId);
     }

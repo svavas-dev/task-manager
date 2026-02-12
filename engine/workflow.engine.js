@@ -3,6 +3,12 @@
 ============================================ */
 
 /* ---------- 1. STATE TRANSITIONS ---------- */
+/* ============================================
+   TASK WORKFLOW ENGINE (HIERARCHY-AWARE)
+============================================ */
+
+/* ---------- 1. STATE TRANSITIONS ---------- */
+
 const FLOW = {
   ASSIGNED: {
     ACCEPT_TASK: "ACCEPTED",
@@ -17,12 +23,23 @@ const FLOW = {
     NEGOTIATE: "NEGOTIATION",
   },
 
-  IN_PROGRESS: {
-    SUBMIT_WORK: "UNDER_REVIEW",
+IN_PROGRESS: {
+  SUBMIT_WORK: "SUBMITTED",
+  MARK_AS_DONE: "UNDER_REVIEW",
+
+
     RAISE_BLOCKER: "BLOCKED",
     NEGOTIATE: "NEGOTIATION",
     AUTO_DEADLINE_EXPIRE: "MISSED",
   },
+
+  // 🔹 Subtasks wait here after submission
+  SUBMITTED: {
+    REOPEN_TASK: "IN_PROGRESS",
+  },
+
+  // 🔹 Parent waits here until review officially starts
+  
 
   UNDER_REVIEW: {
     APPROVE_WORK: "COMPLETED",
@@ -37,7 +54,14 @@ const FLOW = {
   NEGOTIATION: {
     APPROVE_NEGOTIATION: "ASSIGNED",
   },
+
+  MISSED: {},
+
+  FAILED: {},
+
+  COMPLETED: {},
 };
+
 
 
 /* ---------- 2. ROLE PERMISSIONS ---------- */
@@ -46,7 +70,8 @@ const PERMISSIONS = {
     "ACCEPT_TASK",
     "REJECT_TASK",
     "START_WORK",
-    "SUBMIT_WORK",
+    "SUBMIT_WORK",     // subtask submission
+    "MARK_AS_DONE",    // parent completion ⭐
     "RAISE_BLOCKER",
     "NEGOTIATE",
   ],
@@ -57,9 +82,13 @@ const PERMISSIONS = {
     "RESOLVE_BLOCKER",
     "APPROVE_NEGOTIATION",
     "REASSIGN_TASK",
+     // push parent into review ⭐
+    "REOPEN_TASK",     // reopen rejected subtask ⭐
   ],
 
-  SYSTEM: ["AUTO_DEADLINE_EXPIRE"],
+  SYSTEM: [
+    "AUTO_DEADLINE_EXPIRE",
+  ],
 };
 
 
