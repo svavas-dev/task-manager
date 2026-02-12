@@ -195,16 +195,28 @@ console.log("PARENT FOUND:", parent?.id);
 
 exports.getSubtasks = async (req, res) => {
   try {
-    const { taskId } = req.params;
+    const taskId = req.params.taskId;
+    const user = req.user;      // from auth middleware
+    const token = req.token;    // from auth middleware
 
-    const subtasks = await taskService.getSubtasks(taskId);
+    if (!taskId) {
+      return res.status(400).json({
+        success: false,
+        message: "Task ID is required",
+      });
+    }
+
+    const result = await taskService.getSubtasks(taskId, user, token);
 
     res.status(200).json({
       success: true,
-      data: subtasks,
+      data: result,
     });
+
   } catch (err) {
-    res.status(400).json({
+    console.error("GET SUBTASKS ERROR:", err.message);
+
+    res.status(500).json({
       success: false,
       message: err.message,
     });

@@ -422,34 +422,27 @@ exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
 /* ===============================================
    GET SUBTASKS
 =============================================== */
-exports.getSubtasks = async (taskId) => {
-  const parent = await Task.findByPk(taskId, { raw: true });
-  if (!parent) throw new Error("Parent task not found");
+exports.getSubtasks = async (taskId, user, token) => {
+  console.log("GET SUBTASKS SERVICE");
 
   const subtasks = await Task.findAll({
     where: { parentTaskId: taskId },
-    order: [["createdAt", "ASC"]],
     raw: true,
   });
 
-  return {
-    parent: {
-      id: parent.id,
-      title: parent.title,
-      status: parent.status,
-      progress: parent.progress,
-      deadline: parent.deadline,
-    },
-    subtasks: subtasks.map(st => ({
-      id: st.id,
-      title: st.title,
-      status: st.status,
-      progress: st.progress,
-      isAtRisk: st.isAtRisk,
-      deadline: st.deadline,
-      derivedFromOutcomeIndex: st.derivedFromOutcomeIndex,
-    })),
-  };
+  console.log("DB Subtasks Found:", subtasks.length);
+
+  return subtasks.map(st => ({
+    id: st.id,
+    title: st.title,
+    description: st.description,
+    status: st.status,
+    assigneeIds: st.assigneeIds,
+    deadline: st.deadline,
+    progress: st.progress,
+    isAtRisk: st.isAtRisk,
+    parentTaskId: st.parentTaskId,
+  }));
 };
 
 
