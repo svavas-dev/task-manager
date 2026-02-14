@@ -4,6 +4,8 @@ const Task = require("./tasks");
 const TaskVersion = require("./taskversion");
 const TaskComment = require("./taskComment");
 const TaskAttachment = require("./taskAttachement");
+const TaskSubmission = require("./tasksubmission");
+
 
 // ================= TASK RELATIONS =================
 
@@ -29,11 +31,18 @@ Task.belongsTo(Task, {
   as: "parentTask",
   foreignKey: "parentTaskId",
 });
+Task.hasMany(TaskSubmission, { foreignKey: "taskId", as: "submissions" });
+TaskSubmission.belongsTo(Task, { foreignKey: "taskId" });
 
+// Submission ↔ Attachments
+TaskSubmission.hasMany(TaskAttachment, { foreignKey: "submissionId", as: "attachments" });
+TaskAttachment.belongsTo(TaskSubmission, { foreignKey: "submissionId" });
 module.exports = {
   sequelize,
   Task,
   TaskVersion,
   TaskComment,
   TaskAttachment,
+  TaskSubmission,
+ 
 };

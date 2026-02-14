@@ -29,6 +29,13 @@ const TaskAttachment = sequelize.define("TaskAttachment", {
     type: DataTypes.STRING, // matches creatorId type
     allowNull: false,
   },
+  submissionId: {
+  type: DataTypes.UUID,
+  allowNull: false,
+  references: { model: "task_submissions", key: "id" },
+  onDelete: "CASCADE",
+}
+
 }, {
   tableName: "task_attachments",
   timestamps: true,

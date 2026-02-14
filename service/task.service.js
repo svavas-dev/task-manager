@@ -477,113 +477,163 @@ exports.getOutcomeStatus = async (taskId) => {
   });
 };
 
-// const { Task } = require("../models");
-// const { saveTaskVersion } = require("../utils/taskversion.utils");
-// const { canTransition } = require("../engine/workflow.engine");
+exports.applyActionEffects = async (task, action, payload, user) => {
+  switch (action) {
 
-// exports.performTaskAction = async (taskId, action, user, role, payload = {}) => {
-//   const task = await Task.findByPk(taskId);
-//   if (!task) throw new Error("Task not found");
+    /* ==========================
+       🟢 SUBTASK: SUBMIT WORK
+    ========================== */
+    case "SUBMIT_WORK": {
 
-//   const currentStatus = task.status;
-//   let nextStatus = currentStatus; // some actions don't change state
+      if (!payload?.workDescription)
+        throw new Error("Work description required");
 
-//   /* =====================================================
-//      1️⃣ ROLE PERMISSIONS
-//   ===================================================== */
-//   const isAssignee = task.assigneeIds.includes(user.id);
+      const lastSubmission = await TaskSubmission.findOne({
+        where: { taskId: task.id },
+        order: [["versionNumber", "DESC"]],
+      });
 
-//   const permissionMap = {
-//     ACCEPT: () => isAssignee,
-//     START: () => isAssignee,
-//     SUBMIT: () => isAssignee,
-//     BLOCK: () => isAssignee,
-//     NEGOTIATE: () => isAssignee,
+      const nextVersion = lastSubmission
+        ? lastSubmission.versionNumber + 1
+        : 1;
 
-//     APPROVE: () => role === "TEAM_LEAD",
-//     REJECT: () => role === "TEAM_LEAD",
-//     REASSIGN: () => role === "TEAM_LEAD",
-//     EXTEND_DEADLINE: () => role === "TEAM_LEAD",
-//   };
+      const submission = await TaskSubmission.create({
+        taskId: task.id,
+        submittedBy: user.id,
+        versionNumber: nextVersion,
+        description: payload.workDescription,
+      });
 
-//   if (!permissionMap[action] || !permissionMap[action]()) {
-//     throw new Error("Not authorized for this action");
-//   }
+      if (payload.attachments?.length) {
+        for (const file of payload.attachments) {
+          await TaskAttachment.create({
+            taskId: task.id,               // 🔥 required
+            submissionId: submission.id,
+            fileName: file.originalname,
+            fileUrl: file.path,
+            uploadedBy: user.id,
+          });
+        }
+      }
 
-//   /* =====================================================
-//      2️⃣ DETERMINE NEXT STATUS
-//   ===================================================== */
-//   const transitionMap = {
-//     ACCEPT: "ACCEPTED",
-//     START: "IN_PROGRESS",
-//     SUBMIT: "UNDER_REVIEW",
-//     APPROVE: "COMPLETED",
-//     REJECT: "IN_PROGRESS",
-//     BLOCK: "BLOCKED",
-//     NEGOTIATE: "NEGOTIATION",
-//     REASSIGN: "ASSIGNED",
-//   };
+      task.submittedAt = new Date();
+      break;
+    }
 
-//   if (transitionMap[action]) {
-//     nextStatus = transitionMap[action];
-//   }
+    /* ==========================
+       🏁 PARENT: MARK AS DONE
+    ========================== */
+    case "MARK_AS_DONE": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `🏁 PARENT TASK MARKED AS DONE`,
+      });
+      break;
+    }
 
-//   if (!canTransition(currentStatus, nextStatus)) {
-//     throw new Error(`Cannot move from ${currentStatus} to ${nextStatus}`);
-//   }
+    /* ==========================
+       🔍 MOVE TO REVIEW
+    ========================== */
+    case "MOVE_TO_REVIEW": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `🔍 TASK MOVED TO REVIEW`,
+      });
+      break;
+    }
 
-//   /* =====================================================
-//      3️⃣ SAVE VERSION BEFORE CHANGE
-//   ===================================================== */
-//   await saveTaskVersion(task, user.id, `${action}: ${currentStatus} → ${nextStatus}`);
+    /* ==========================
+       ✅ APPROVE WORK
+    ========================== */
+    case "APPROVE_WORK": {
 
-//   /* =====================================================
-//      4️⃣ ACTION SIDE EFFECTS
-//   ===================================================== */
+      const latestSubmission = await TaskSubmission.findOne({
+        where: { taskId: task.id, status: "PENDING" },
+        order: [["versionNumber", "DESC"]],
+      });
 
-//   // 🔁 Reassign
-//   if (action === "REASSIGN") {
-//     if (!payload.assigneeIds?.length) throw new Error("New assignees required");
-//     task.assigneeIds = payload.assigneeIds;
-//   }
+      if (!latestSubmission)
+        throw new Error("No pending submission found");
 
-//   // ⏳ Extend deadline
-//   if (action === "EXTEND_DEADLINE") {
-//     if (!payload.deadline) throw new Error("New deadline required");
-//     task.deadline = payload.deadline;
-//   }
+      latestSubmission.status = "APPROVED";
+      latestSubmission.reviewedBy = user.id;
+      latestSubmission.reviewedAt = new Date();
+      await latestSubmission.save();
 
-//   // 🧾 Reasons / notes
-//   if (action === "REJECT") {
-//     task.rejectionReason = payload.reason || null;
-//   }
+      break;
+    }
 
-//   if (action === "BLOCK") {
-//     task.blockReason = payload.reason || null;
-//   }
+    /* ==========================
+       🔁 REJECT WORK
+    ========================== */
+    case "REJECT_WORK": {
 
-//   if (action === "NEGOTIATE") {
-//     task.negotiationReason = payload.reason || null;
-//   }
+      const latestSubmission = await TaskSubmission.findOne({
+        where: { taskId: task.id, status: "PENDING" },
+        order: [["versionNumber", "DESC"]],
+      });
 
-//   // 📤 Submission metadata
-//   if (action === "SUBMIT") {
-//     task.submittedAt = new Date();
-//   }
+      if (!latestSubmission)
+        throw new Error("No pending submission found");
 
-//   // ⏱ Timestamps
-//   if (action === "ACCEPT") task.acceptedAt = new Date();
-//   if (action === "START") task.startedAt = new Date();
-//   if (action === "APPROVE") task.completedAt = new Date();
+      latestSubmission.status = "REJECTED";
+      latestSubmission.reviewedBy = user.id;
+      latestSubmission.reviewComment = payload?.reason || "Rework required";
+      latestSubmission.reviewedAt = new Date();
+      await latestSubmission.save();
 
-//   /* =====================================================
-//      5️⃣ UPDATE STATUS & AUDIT
-//   ===================================================== */
-//   task.status = nextStatus;
-//   task.lastUpdatedBy = user.id;
-//   task.lastAction = action;
+      break;
+    }
 
-//   await task.save();
+    /* ==========================
+       🔄 REOPEN TASK
+    ========================== */
+    case "REOPEN_TASK": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `🔄 TASK REOPENED FOR REWORK`,
+      });
+      break;
+    }
 
-//   return task;
-// };
+    /* ==========================
+       🔴 BLOCKER
+    ========================== */
+    case "RAISE_BLOCKER": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `🚫 BLOCKER RAISED\nReason: ${payload.reason}\nDetails: ${payload.details}`,
+      });
+      task.isAtRisk = true;
+      break;
+    }
+
+    /* ==========================
+       🟠 NEGOTIATION
+    ========================== */
+    case "NEGOTIATE": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `🤝 NEGOTIATION REQUEST\nReason: ${payload.reason}\nProposed Deadline: ${payload.suggestedDeadline}`,
+      });
+      break;
+    }
+
+    /* ==========================
+       ❌ REJECT TASK (initial)
+    ========================== */
+    case "REJECT_TASK": {
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `❌ TASK REJECTED\nReason: ${payload.reason}`,
+      });
+      break;
+    }
+  }
+};

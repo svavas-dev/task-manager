@@ -1,6 +1,7 @@
 const taskactionservice = require("../service/taskaction.service");
 const taskService = require("../service/task.service")
 const taskRepo = require("../repository/task.repo");
+const { Task, TaskSubmission, TaskAttachment, TaskComment } = require("../models");
 exports.createTask = async (req, res) => {
   try {
     const task = await taskService.createTask(
@@ -134,14 +135,26 @@ exports.getTaskDetail = async (req, res) => {
 
 exports.performTaskAction = async (req, res) => {
   try {
-    const { action, payload } = req.body;
+    const { action } = req.body;
+
+    let payload = {};
+
+    if (action === "SUBMIT_WORK") {
+      payload = {
+        workDescription: req.body.workDescription,
+        attachments: req.files || [],
+      };
+    } else {
+      payload = req.body.payload;
+    }
 
     const updatedTask = await taskactionservice.performTaskAction(
       req.params.taskId,
       action,
       req.user,
-      req.token,   // ✅ token instead of role
-      payload
+      req.token,
+      payload,
+      req
     );
 
     res.json({ success: true, data: updatedTask });
@@ -241,5 +254,142 @@ exports.getOutcomeStatus = async (req, res) => {
       success: false,
       message: err.message,
     });
+  }
+};
+
+
+
+const { Op } = require("sequelize");
+
+exports.getTaskSubmissions = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+
+    console.log("\n=========== GET PARENT SUBMISSIONS ===========");
+    console.log("📌 Parent Task ID:", taskId);
+
+    // 1️⃣ Find subtasks
+    const subtasks = await Task.findAll({
+      where: { parentTaskId: taskId },
+      attributes: ["id", "title"],
+    });
+
+    const subtaskIds = subtasks.map(st => st.id);
+
+    console.log("🧩 Subtasks Found:", subtaskIds.length);
+
+    if (subtaskIds.length === 0) {
+      console.log("⚠️ No subtasks found.");
+      return res.json({ success: true, data: [] });
+    }
+
+    // 2️⃣ Fetch submissions of those subtasks
+    const submissions = await TaskSubmission.findAll({
+      where: {
+        taskId: {
+          [Op.in]: subtaskIds,
+        },
+      },
+      include: [
+        {
+          model: TaskAttachment,
+          as: "attachments",
+        },
+      ],
+      order: [["createdAt", "DESC"]],
+    });
+
+    console.log("📦 Submissions Found:", submissions.length);
+
+    return res.json({
+      success: true,
+      data: submissions,
+    });
+
+  } catch (err) {
+    console.error("💥 Submission fetch error:", err);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch submissions",
+    });
+  }
+};
+
+exports.getSingleSubmission = async (req, res) => {
+  try {
+    const { submissionId } = req.params;
+
+    const submission = await TaskSubmission.findByPk(submissionId, {
+      include: [
+        {
+          model: TaskAttachment,
+          as: "attachments",
+        },
+      ],
+    });
+
+    if (!submission)
+      return res.status(404).json({
+        success: false,
+        message: "Submission not found",
+      });
+
+    return res.status(200).json({
+      success: true,
+      data: submission,
+    });
+
+  } catch (err) {
+    console.error("Get single submission error:", err);
+    return res.status(500).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+
+const analyticsService = require("../service/projectTaskAnalytics.service");
+
+exports.getProjectTaskTrend = async (req, res) => {
+  console.log("\n=========== CONTROLLER: getProjectTaskTrend ===========");
+  console.log("➡️ Project ID:", req.params.projectId);
+  console.log("👤 User:", req.user?.id);
+  console.log("🔑 Token exists:", !!req.token);
+
+  try {
+    const { projectId } = req.params;
+
+    if (!projectId) {
+      console.log("❌ Missing projectId in params");
+      return res.status(400).json({
+        success: false,
+        message: "Project ID required",
+      });
+    }
+
+    const data = await analyticsService.getProjectTaskTrendService(projectId);
+
+    console.log("📊 Trend Data Returned:");
+    console.log("Total entries:", data?.total?.length || 0);
+    console.log("Completed entries:", data?.completed?.length || 0);
+    console.log("Raw Data:", data);
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+
+  } catch (error) {
+    console.error("💥 ERROR in getProjectTaskTrend:");
+    console.error("Message:", error.message);
+    console.error("Stack:", error.stack);
+
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.message || "Failed to fetch project task trend",
+      errorType: error.name || "UnknownError",
+    });
+  } finally {
+    console.log("=========== END CONTROLLER ===========\n");
   }
 };

@@ -109,7 +109,13 @@ proposedDeadline: DataTypes.DATE,
 derivedFromOutcomeIndex: {
   type: DataTypes.INTEGER,
   allowNull: true
-}
+},
+
+
+completedAt: {
+  type: DataTypes.DATE,
+  allowNull: true,
+},
 
 },
  {

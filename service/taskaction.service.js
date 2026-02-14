@@ -96,7 +96,7 @@ const normalizeStatus = (status) => {
   return String(status).toUpperCase();
 };
 
-exports.performTaskAction = async (taskId, action, user, token, payload = {}) => {
+exports.performTaskAction = async (taskId, action, user, token, payload = {}, req) => {
   console.log("\n=========== TASK ACTION START ===========");
   console.log("Task:", taskId, "Action:", action, "User:", user.id);
 
@@ -165,7 +165,8 @@ exports.performTaskAction = async (taskId, action, user, token, payload = {}) =>
       `${action}: ${currentStatus} → ${nextStatus}`
     );
 
-    await applyActionEffects(task, action, payload, user);
+    await applyActionEffects(task, action, payload, user, req);
+
 
     task.status = nextStatus;
     task.lastUpdatedBy = user.id;

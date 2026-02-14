@@ -22,7 +22,7 @@ router.get("/my", authMiddleware, taskController.getMypersonalTasks);
 
 // DETAIL & NESTED (put after)
 router.get("/detail/:taskId", authMiddleware, taskController.getTaskDetail);
-router.post("/:taskId/action", authMiddleware, taskController.performTaskAction);
+router.post("/:taskId/action", authMiddleware,upload.array("attachments"),  taskController.performTaskAction);
 
 router.post("/:taskId/outcomes/:index/convert", authMiddleware, taskController.convertOutcomeToSubtask);
 router.get("/:taskId/subtasks", authMiddleware, taskController.getSubtasks);
@@ -37,6 +37,13 @@ router.delete("/:taskId/attachments/:fileId", authMiddleware, misc.deleteAttachm
 router.post("/:taskId/comments", authMiddleware, misc.addComment);
 router.get("/:taskId/comments", authMiddleware, misc.getComments);
 
+router.get("/:taskId/submissions", authMiddleware, taskController.getTaskSubmissions);
+router.get("/:taskId/submissions/:submissionId", authMiddleware, taskController.getSingleSubmission);
 // HISTORY
 router.get("/:taskId/history", authMiddleware, misc.getTaskHistory);
+
+router.get("/projects/:projectId/task-trend",
+  authMiddleware,
+  taskController.getProjectTaskTrend
+)
  module.exports = router;
