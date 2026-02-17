@@ -6,7 +6,7 @@ const authMiddleware = require("../middleware/auth.middleware");
 const taskController = require("../controller/task.controller");
 const misc=require("../controller/misc.controller")
 const upload = multer({ dest: "uploads/" });
-
+const taskActivityController = require("../controller/taskActivity.controller")
 // Create Task
 router.post(
   "/",
@@ -46,4 +46,13 @@ router.get("/projects/:projectId/task-trend",
   authMiddleware,
   taskController.getProjectTaskTrend
 )
+
+router.get("/upcoming", authMiddleware, taskController.getUpcomingMilestones);
+
+
+router.get(
+  "/:id/activity",
+  authMiddleware,
+  taskActivityController.getTaskActivity
+);
  module.exports = router;

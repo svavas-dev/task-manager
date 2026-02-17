@@ -1,144 +1,97 @@
 const { Task, TaskComment, TaskAttachment, TaskSubmission } = require("../models");
 
-exports.applyActionEffects = async (task, action, payload, user, req)=> {
+
+const { logTaskActivity } = require("../utils/activity.logger");
+
+exports.applyActionEffects = async (
+  task,
+  action,
+  payload,
+  user,
+  req,
+  transaction
+) => {
+
+  const previousState = task.toJSON();
+
   switch (action) {
 
-    /* ==========================
-       🟢 SUBTASK: SUBMIT WORK
-    ========================== */
-case "SUBMIT_WORK": {
+    /* =====================================================
+       🟢 SUBMIT WORK
+       - Create submission
+       - Attach files
+       - No row locking required
+    ===================================================== */
+    case "SUBMIT_WORK": {
 
-  console.log("\n=========== SUBMIT WORK START ===========");
-  console.log("📌 Task ID:", task.id);
-  console.log("👤 Submitted By:", user.id);
-  console.log("📝 Description:", req.body.workDescription);
+      if (!payload?.workDescription?.trim())
+        throw new Error("Work description is required");
 
-  const lastSubmission = await TaskSubmission.findOne({
-    where: { taskId: task.id },
-    order: [["versionNumber", "DESC"]],
-  });
-
-  const nextVersion = lastSubmission
-    ? lastSubmission.versionNumber + 1
-    : 1;
-
-  const submission = await TaskSubmission.create({
-    taskId: task.id,
-    submittedBy: user.id,
-    versionNumber: nextVersion,
-    description: req.body.workDescription,
-  });
-
-  console.log("✅ Submission Created:", submission.id);
-
-  // 🔥 THIS IS THE FIX
-  if (req.files && req.files.length > 0) {
-    console.log("📎 Attachments Received:", req.files.length);
-
-    for (const file of req.files) {
-      await TaskAttachment.create({
-        taskId: task.id,
-        submissionId: submission.id,
-        fileName: file.originalname,
-        fileUrl: file.path,
-        uploadedBy: user.id,
+      // 🔹 Read last submission (NO LOCK)
+      const lastSubmission = await TaskSubmission.findOne({
+        where: { taskId: task.id },
+        order: [["versionNumber", "DESC"]],
+        transaction,
       });
-    }
-  } else {
-    console.log("📎 No attachments provided");
-  }
 
-  task.submittedAt = new Date();
-  await task.save();
+      const nextVersion = lastSubmission
+        ? lastSubmission.versionNumber + 1
+        : 1;
 
-  console.log("=========== SUBMIT WORK END ===========\n");
-  break;
-}
-
-
-
-
-    /* ==========================
-       🏁 PARENT: MARK AS DONE
-    ========================== */
-    case "MARK_AS_DONE": {
-      await TaskComment.create({
+      // 🔹 Create submission
+      const submission = await TaskSubmission.create({
         taskId: task.id,
-        userId: user.id,
-        message: `🏁 PARENT TASK MARKED AS DONE`,
+        submittedBy: user.id,
+        versionNumber: nextVersion,
+        description: payload.workDescription.trim(),
+        status: "PENDING",
+      }, { transaction });
+
+      // 🔹 Attachments
+      if (req?.files?.length) {
+        for (const file of req.files) {
+          await TaskAttachment.create({
+            taskId: task.id,
+            submissionId: submission.id,
+            fileName: file.originalname,
+            fileUrl: file.path,
+            uploadedBy: user.id,
+          }, { transaction });
+        }
+      }
+
+      task.submittedAt = new Date();
+
+      await logTaskActivity({
+        task,
+        actionType: "WORK_SUBMITTED",
+        user,
+        previousState,
+        metadata: {
+          submissionId: submission.id,
+          version: nextVersion,
+        },
+        transaction,
       });
+
       break;
     }
 
-    /* ==========================
-       🔍 MOVE TO REVIEW
-    ========================== */
-    case "MOVE_TO_REVIEW": {
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `🔍 TASK MOVED TO REVIEW`,
-      });
-      break;
-    }
-
-    /* ==========================
-       ✅ APPROVE WORK
-    ========================== */
-case "APPROVE_WORK": {
-
-  if (task.level !== 0) {
-    throw new Error("Only parent tasks can be approved");
-  }
-
-  if (task.status !== "UNDER_REVIEW") {
-    throw new Error("Task must be under review to approve");
-  }
-
-  const subtasks = await Task.findAll({
-    where: { parentTaskId: task.id }
-  });
-
-  if (!subtasks.length) {
-    throw new Error("No subtasks found");
-  }
-
-  const notSubmitted = subtasks.filter(st =>
-    st.status !== "SUBMITTED"
-  );
-
-  if (notSubmitted.length) {
-    throw new Error("All subtasks must be submitted before approval");
-  }
-
-  const now = new Date();
-
-  // Mark all subtasks completed
-  for (const subtask of subtasks) {
-    subtask.status = "COMPLETED";
-    subtask.completedAt = now;   // 🔥 IMPORTANT
-    await subtask.save();
-  }
-
-  // Also complete parent task
-  task.status = "COMPLETED";
-  task.completedAt = now;       // 🔥 IMPORTANT
-  await task.save();
-
-  break;
-}
-
-
-
-
-    /* ==========================
+    /* =====================================================
        🔁 REJECT WORK
-    ========================== */
+       - Lock only the submission row being updated
+    ===================================================== */
     case "REJECT_WORK": {
 
+      if (!payload?.reason?.trim())
+        throw new Error("Rejection reason is mandatory");
+
+      // 🔹 Lock ONLY the submission row
       const latestSubmission = await TaskSubmission.findOne({
         where: { taskId: task.id, status: "PENDING" },
         order: [["versionNumber", "DESC"]],
+        transaction,
+      
       });
 
       if (!latestSubmission)
@@ -146,60 +99,117 @@ case "APPROVE_WORK": {
 
       latestSubmission.status = "REJECTED";
       latestSubmission.reviewedBy = user.id;
-      latestSubmission.reviewComment = payload?.reason || "Rework required";
+      latestSubmission.reviewComment = payload.reason.trim();
       latestSubmission.reviewedAt = new Date();
-      await latestSubmission.save();
 
-      break;
-    }
+      await latestSubmission.save({ transaction });
 
-    /* ==========================
-       🔄 REOPEN TASK
-    ========================== */
-    case "REOPEN_TASK": {
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `🔄 TASK REOPENED FOR REWORK`,
+      await logTaskActivity({
+        task,
+        actionType: "WORK_REJECTED",
+        user,
+        previousState,
+        metadata: {
+          submissionId: latestSubmission.id,
+          reason: payload.reason.trim(),
+        },
+        transaction,
       });
+
       break;
     }
 
-    /* ==========================
-       🔴 BLOCKER
-    ========================== */
-    case "RAISE_BLOCKER": {
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `🚫 BLOCKER RAISED\nReason: ${payload.reason}\nDetails: ${payload.details}`,
-      });
-      task.isAtRisk = true;
-      break;
-    }
-
-    /* ==========================
-       🟠 NEGOTIATION
-    ========================== */
+    /* =====================================================
+       🤝 NEGOTIATE
+       - No row locking needed
+    ===================================================== */
     case "NEGOTIATE": {
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `🤝 NEGOTIATION REQUEST\nReason: ${payload.reason}\nProposed Deadline: ${payload.suggestedDeadline}`,
+
+      if (!payload?.reason?.trim())
+        throw new Error("Negotiation reason is required");
+
+      await logTaskActivity({
+        task,
+        actionType: "NEGOTIATION_REQUESTED",
+        user,
+        previousState,
+        metadata: {
+          reason: payload.reason.trim(),
+        },
+        transaction,
       });
+
       break;
     }
 
-    /* ==========================
-       ❌ REJECT TASK (initial)
-    ========================== */
+    /* =====================================================
+       ❌ REJECT TASK (INITIAL ASSIGNMENT)
+    ===================================================== */
     case "REJECT_TASK": {
-      await TaskComment.create({
-        taskId: task.id,
-        userId: user.id,
-        message: `❌ TASK REJECTED\nReason: ${payload.reason}`,
+
+      if (!payload?.reason?.trim())
+        throw new Error("Rejection reason required");
+
+      await logTaskActivity({
+        task,
+        actionType: "TASK_REJECTED",
+        user,
+        previousState,
+        metadata: {
+          reason: payload.reason.trim(),
+        },
+        transaction,
       });
+
       break;
     }
+
+    /* =====================================================
+       🚫 RAISE BLOCKER
+    ===================================================== */
+    case "RAISE_BLOCKER": {
+
+      if (!payload?.reason?.trim())
+        throw new Error("Blocker reason required");
+
+      task.isAtRisk = true;
+
+      await logTaskActivity({
+        task,
+        actionType: "BLOCKER_RAISED",
+        user,
+        previousState,
+        metadata: {
+          reason: payload.reason.trim(),
+          details: payload.details || null,
+        },
+        transaction,
+      });
+
+      break;
+    }
+
+    /* =====================================================
+       🔄 REOPEN TASK
+    ===================================================== */
+    case "REOPEN_TASK": {
+
+      await logTaskActivity({
+        task,
+        actionType: "TASK_REOPENED",
+        user,
+        previousState,
+        transaction,
+      });
+
+      break;
+    }
+
+    /* =====================================================
+       DEFAULT
+    ===================================================== */
+    default:
+      break;
   }
 };
+

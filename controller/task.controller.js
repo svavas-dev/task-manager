@@ -393,3 +393,23 @@ exports.getProjectTaskTrend = async (req, res) => {
     console.log("=========== END CONTROLLER ===========\n");
   }
 };
+
+
+exports.getUpcomingMilestones = async (req, res) => {
+  try {
+    const milestones = await taskService.getUpcomingMilestones();
+
+    return res.status(200).json({
+      success: true,
+      data: milestones,
+    });
+
+  } catch (error) {
+    console.error("GET UPCOMING MILESTONES ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch upcoming milestones",
+    });
+  }
+};

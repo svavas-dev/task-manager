@@ -637,3 +637,48 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     }
   }
 };
+
+exports.getUpcomingMilestones = async () => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const fiveDaysLater = new Date(today);
+  fiveDaysLater.setDate(today.getDate() + 5);
+
+  const tasks = await Task.findAll({
+    where: {
+      deadline: {
+        [Op.between]: [today, fiveDaysLater],
+      },
+      parentTaskId: null, // optional: exclude subtasks
+      status: {
+        [Op.notIn]: ["COMPLETED", "FAILED", "MISSED"],
+      },
+    },
+    attributes: ["id", "title", "deadline"],
+    order: [["deadline", "ASC"]],
+    raw: true,
+  });
+
+  return tasks.map(task => {
+    const deadline = new Date(task.deadline);
+    deadline.setHours(0, 0, 0, 0);
+
+    const diffTime = deadline - today;
+    const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    let status = "on_track";
+
+    if (daysLeft <= 2) {
+      status = "at_risk";
+    }
+
+    return {
+      id: task.id,
+      title: task.title,
+      dueDate: task.deadline, // 👈 send as dueDate to frontend if you want
+      daysLeft,
+      status,
+    };
+  });
+};

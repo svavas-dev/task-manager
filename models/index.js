@@ -5,7 +5,7 @@ const TaskVersion = require("./taskversion");
 const TaskComment = require("./taskComment");
 const TaskAttachment = require("./taskAttachement");
 const TaskSubmission = require("./tasksubmission");
-
+const TaskActivity= require("./task_activities")
 
 // ================= TASK RELATIONS =================
 
@@ -44,5 +44,6 @@ module.exports = {
   TaskComment,
   TaskAttachment,
   TaskSubmission,
+  TaskActivity
  
 };
