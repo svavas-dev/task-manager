@@ -1,4 +1,4 @@
-const { Task } = require("../models");
+const { Task, TaskVersion } = require("../models");
 const { saveTaskVersion } = require("../utils/taskversion.utils");
 const { getNextStatus } = require("../engine/workflow.engine");
 const { applyActionEffects } = require("../engine/actionEffects.engine");
@@ -107,126 +107,120 @@ exports.performTaskAction = async (
   payload = {},
   req
 ) => {
+  /* ======================================================
+     1️⃣ READ + VALIDATION (NO TRANSACTION)
+     ====================================================== */
 
-  return await sequelize.transaction(async (t) => {
+  const task = await Task.findByPk(taskId);
+  if (!task) throw new Error("Task not found");
 
-    /* ===============================
-       🔒 LOCK TASK ROW
-    =============================== */
-    const task = await Task.findByPk(taskId, {
-      transaction: t,
-  
+  // Hierarchy guards
+  if (task.level === 0 && action === "SUBMIT_WORK")
+    throw new Error("Parent tasks cannot submit work directly");
 
+  if (task.level === 1 && action === "MARK_AS_DONE")
+    throw new Error("Only parent tasks can be marked as done");
+
+  // Authorization
+  const role = await getRoleSafe(task.projectId, user.id, token);
+  if (!role) throw new Error("User not part of project");
+
+  const isAssignee = task.assigneeIds?.includes(user.id);
+  if (role === "TEAM_MEMBER" && !isAssignee)
+    throw new Error("You are not assigned to this task");
+
+  // MARK_AS_DONE validation
+  if (action === "MARK_AS_DONE") {
+    const subtasks = await Task.findAll({
+      where: { parentTaskId: task.id },
     });
 
-    if (!task) throw new Error("Task not found");
+    if (!subtasks.length)
+      throw new Error("Parent task has no subtasks");
 
-    /* ===============================
-       HIERARCHY GUARDS
-    =============================== */
+    const incomplete = subtasks.filter(
+      (st) => normalizeStatus(st.status) !== "SUBMITTED"
+    );
 
-    if (task.level === 0 && action === "SUBMIT_WORK")
-      throw new Error("Parent tasks cannot submit work directly");
-
-    if (task.level === 1 && action === "MARK_AS_DONE")
-      throw new Error("Only parent tasks can be marked as done");
-
-    /* ===============================
-       AUTHORIZATION
-    =============================== */
-
-    const role = await getRoleSafe(task.projectId, user.id, token);
-    if (!role) throw new Error("User not part of project");
-
-    const isAssignee = task.assigneeIds?.includes(user.id);
-    if (role === "TEAM_MEMBER" && !isAssignee)
-      throw new Error("You are not assigned to this task");
-
-    /* ===============================
-       MARK_AS_DONE VALIDATION
-    =============================== */
-
-    if (action === "MARK_AS_DONE") {
-      const subtasks = await Task.findAll({
-        where: { parentTaskId: task.id },
-        transaction: t,
-
-
-      });
-
-      if (!subtasks.length)
-        throw new Error("Parent task has no subtasks");
-
-      const incomplete = subtasks.filter(st =>
-        normalizeStatus(st.status) !== "SUBMITTED"
+    if (incomplete.length)
+      throw new Error(
+        "All subtasks must be submitted before marking parent as done"
       );
+  }
 
-      if (incomplete.length)
-        throw new Error(
-          "All subtasks must be submitted before marking parent as done"
-        );
+  const currentStatus = task.status;
+  const nextStatus = getNextStatus(currentStatus, action, role);
+
+  /* ======================================================
+     2️⃣ ATOMIC WRITE TRANSACTION (SHORT + SAFE)
+     ====================================================== */
+
+  const updatedTask = await sequelize.transaction(async (t) => {
+
+    // Re-fetch inside transaction (no hard lock)
+    const dbTask = await Task.findByPk(taskId, {
+      transaction: t,
+    });
+
+    if (!dbTask) throw new Error("Task disappeared");
+
+    // 🛑 Idempotency guard (prevents duplicate approval)
+    if (normalizeStatus(dbTask.status) === normalizeStatus(nextStatus)) {
+      return dbTask;
     }
 
-    /* ===============================
-       STATE MACHINE
-    =============================== */
+    const previousState = dbTask.toJSON();
 
-    const currentStatus = task.status;
-    const nextStatus = getNextStatus(currentStatus, action, role);
+    // Apply business effects
+    await applyActionEffects(
+      dbTask,
+      action,
+      payload,
+      user,
+      req,
+      t
+    );
 
-    const previousState = task.toJSON();
+    // Core status update
+    dbTask.status = nextStatus;
+    dbTask.lastUpdatedBy = user.id;
+    dbTask.lastAction = action;
 
+    await dbTask.save({ transaction: t });
 
-/* ===============================
-   APPLY BUSINESS EFFECTS
-=============================== */
-await applyActionEffects(task, action, payload, user, req, t);
-
-/* ===============================
-   UPDATE CORE STATUS
-=============================== */
-task.status = nextStatus;
-task.lastUpdatedBy = user.id;
-task.lastAction = action;
-
-await task.save({ transaction: t });
-
-/* ===============================
-   SAVE VERSION SNAPSHOT (FINAL STATE)
-=============================== */
+    // Save version snapshot
 await saveTaskVersion(
-  task,
+  dbTask,
   user.id,
   `${action}: ${currentStatus} → ${nextStatus}`,
   t
 );
 
 
-    /* ===============================
-       LOG AUDIT EVENT
-    =============================== */
+    // Audit log
     await logTaskActivity({
-      task,
+      task: dbTask,
       actionType: action,
       user,
       previousState,
       transaction: t,
     });
 
-    /* ===============================
-       DOWNWARD PROPAGATION
-    =============================== */
-    if (task.level === 0) {
+    return dbTask;
+  });
 
+  /* ======================================================
+     3️⃣ POST-COMMIT OPERATIONS (OUTSIDE TX)
+     ====================================================== */
+
+  try {
+    // Downward propagation
+    if (updatedTask.level === 0) {
       const subtasks = await Task.findAll({
-        where: { parentTaskId: task.id },
-        transaction: t,
-     
-
+        where: { parentTaskId: updatedTask.id },
       });
 
       for (const subtask of subtasks) {
-
         if (action === "ACCEPT_TASK" && subtask.status === "ASSIGNED") {
           subtask.status = "ACCEPTED";
         }
@@ -238,63 +232,62 @@ await saveTaskVersion(
           subtask.status = "IN_PROGRESS";
         }
 
-        await subtask.save({ transaction: t });
+        await subtask.save();
       }
     }
 
-    /* ===============================
-       AUTO SUBTASK CREATION
-    =============================== */
-    if (action === "ACCEPT_TASK" && task.level === 0) {
-
-      const outcomes = Array.isArray(task.expectedOutcome)
-        ? task.expectedOutcome.flat(Infinity).filter(Boolean)
+    // Auto subtask creation
+    if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
+      const outcomes = Array.isArray(updatedTask.expectedOutcome)
+        ? updatedTask.expectedOutcome.flat(Infinity).filter(Boolean)
         : [];
 
       for (let i = 0; i < outcomes.length; i++) {
-
         const title = String(outcomes[i]).trim();
         if (!title) continue;
 
         const exists = await Task.findOne({
-          where: { parentTaskId: task.id, derivedFromOutcomeIndex: i },
-          transaction: t,
- 
-
+          where: {
+            parentTaskId: updatedTask.id,
+            derivedFromOutcomeIndex: i,
+          },
         });
 
         if (exists) continue;
 
         await Task.create({
-          projectId: task.projectId,
-          csfId: task.csfId || null,
+          projectId: updatedTask.projectId,
+          csfId: updatedTask.csfId || null,
           creatorId: user.id,
           assigneeIds: [user.id],
           title,
-          description: `Derived from parent task: ${task.title}`,
-          priority: task.priority || "MEDIUM",
-          parentTaskId: task.id,
+          description: `Derived from parent task: ${updatedTask.title}`,
+          priority: updatedTask.priority || "MEDIUM",
+          parentTaskId: updatedTask.id,
           level: 1,
           derivedFromOutcomeIndex: i,
-          deadline: task.deadline || null,
+          deadline: updatedTask.deadline || null,
           status: "ASSIGNED",
           expectedOutcome: [],
           progress: 0,
           isAtRisk: false,
-        }, { transaction: t });
+        });
       }
     }
 
-    /* ===============================
-       UPWARD SYNC
-    =============================== */
-    if (task.parentTaskId) {
-      await syncParentFromSubtasks(task.parentTaskId, t);
+    // Upward sync
+    if (updatedTask.parentTaskId) {
+      await syncParentFromSubtasks(updatedTask.parentTaskId);
     }
 
-    return task;
-  });
+  } catch (postCommitError) {
+    console.error("Post-commit operation failed:", postCommitError);
+    // Do NOT throw — task update already committed
+  }
+
+  return updatedTask;
 };
+
 
 
 const EDITABLE_STATUSES = [
