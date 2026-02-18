@@ -1,7 +1,7 @@
 const taskactionservice = require("../service/taskaction.service");
 const taskService = require("../service/task.service")
 const taskRepo = require("../repository/task.repo");
-const { Task, TaskSubmission, TaskAttachment, TaskComment } = require("../models");
+const { Task, TaskSubmission, TaskAttachment, TaskComment, TaskVersion } = require("../models");
 exports.createTask = async (req, res) => {
   try {
     const task = await taskService.createTask(
@@ -410,6 +410,69 @@ exports.getUpcomingMilestones = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch upcoming milestones",
+    });
+  }
+};
+
+
+
+exports.editTask = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+    const updates = req.body;
+
+    const user = req.user; // from auth middleware
+    const token = req.headers.authorization?.split(" ")[1];
+
+    if (!taskId)
+      return res.status(400).json({
+        success: false,
+        message: "Task ID is required",
+      });
+
+    if (!updates || Object.keys(updates).length === 0)
+      return res.status(400).json({
+        success: false,
+        message: "No updates provided",
+      });
+
+    const updatedTask = await taskactionservice.editTask(
+      taskId,
+      updates,
+      user,
+      token
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Task updated successfully",
+      data: updatedTask,
+    });
+
+  } catch (error) {
+    console.error("❌ EDIT TASK ERROR:", error.message);
+
+    return res.status(400).json({
+      success: false,
+      message: error.message || "Failed to edit task",
+    });
+  }
+};
+exports.getTaskVersions = async (req, res) => {
+  try {
+    const versions = await TaskVersion.findAll({
+      where: { taskId: req.params.taskId },
+      order: [["versionNumber", "DESC"]],
+    });
+
+    res.json({
+      success: true,
+      data: versions,
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      message: err.message,
     });
   }
 };

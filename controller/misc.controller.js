@@ -17,12 +17,20 @@ exports.uploadAttachment = async (req, res) => {
 // 📎 Get attachments
 exports.getAttachments = async (req, res) => {
   try {
-    const data = await miscService.getAttachments(req.params.taskId);
-    res.json(data);
+    const attachments = await miscService.getAttachments(req.params.taskId);
+
+    return res.status(200).json({
+      success: true,
+      data: attachments,
+    });
   } catch (err) {
-    res.status(400).json({ message: err.message });
+    return res.status(500).json({
+      success: false,
+      message: err.message,
+    });
   }
 };
+
 
 // 📎 Delete attachment
 exports.deleteAttachment = async (req, res) => {
@@ -69,5 +77,42 @@ exports.getTaskHistory = async (req, res) => {
     res.json(history);
   } catch (err) {
     res.status(400).json({ message: err.message });
+  }
+};
+
+
+exports.getRejections = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+
+    const data = await miscService.getTaskRejections(
+      taskId,
+      req.user,
+      req.token
+    );
+
+    res.json({ success: true, data });
+
+  } catch (err) {
+    console.error("REJECTION FETCH ERROR:", err);
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+exports.getNegotiations = async (req, res) => {
+  try {
+    const { taskId } = req.params;
+
+    const data = await miscService.getTaskNegotiations(
+      taskId,
+      req.user,
+      req.token
+    );
+
+    res.json({ success: true, data });
+
+  } catch (err) {
+    console.error("NEGOTIATION FETCH ERROR:", err);
+    res.status(500).json({ success: false, message: err.message });
   }
 };

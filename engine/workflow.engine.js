@@ -66,10 +66,11 @@ const FLOW = {
   /* ===============================
      NEGOTIATION STATE
   =============================== */
-  NEGOTIATION: {
-    RESOLVE_NEGOTIATION: "ASSIGNED",  // triggered after edit
-    REASSIGN_TASK: "ASSIGNED",
-  },
+NEGOTIATION: {
+  RESOLVE_NEGOTIATION: "IN_PROGRESS",
+  REASSIGN_TASK: "ASSIGNED",
+},
+
 
   /* ===============================
      TERMINAL STATES

@@ -55,4 +55,16 @@ router.get(
   authMiddleware,
   taskActivityController.getTaskActivity
 );
+
+router.get("/:taskId/rejections", authMiddleware, misc.getRejections);
+router.get("/:taskId/negotiations", authMiddleware, misc.getNegotiations);
+
+router.put(
+  "/:taskId",
+  authMiddleware,
+  taskController.editTask
+);
+router.get("/:taskId/versions", authMiddleware, taskController.getTaskVersions);
+
+
  module.exports = router;

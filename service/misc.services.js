@@ -1,4 +1,4 @@
-const { TaskAttachment, TaskComment, TaskVersion } = require("../models");
+const { TaskAttachment, TaskComment, TaskVersion, TaskActivity } = require("../models");
 
 exports.uploadAttachment = async (taskId, file, user) => {
   return await TaskAttachment.create({
@@ -9,9 +9,37 @@ exports.uploadAttachment = async (taskId, file, user) => {
   });
 };
 
-exports.getAttachments = async (taskId) => {
-  return await TaskAttachment.findAll({ where: { taskId } });
+exports.getAttachments = async (taskId, user, token) => {
+  const task = await Task.findByPk(taskId);
+
+  if (!task) throw new Error("Task not found");
+
+  const role = await pisService.getUserRoleInProject(
+    task.projectId,
+    user.id,
+    token
+  );
+
+  const isAssignee = task.assigneeIds?.includes(user.id);
+
+  if (role !== "TEAM_LEAD" && !isAssignee) {
+    throw new Error("Access denied");
+  }
+
+  const attachments = await TaskAttachment.findAll({
+    where: { taskId },
+    order: [["createdAt", "DESC"]],
+  });
+
+  return attachments.map(a => ({
+    id: a.id,
+    fileName: a.fileName,
+    fileUrl: a.fileUrl,
+    uploadedBy: a.uploadedBy,
+    createdAt: a.createdAt,
+  }));
 };
+
 
 exports.deleteAttachment = async (taskId, fileId, user) => {
   const file = await TaskAttachment.findByPk(fileId);
@@ -47,3 +75,133 @@ exports.getTaskHistory = async (taskId) => {
   });
 };
 
+
+const pisService = require("./external/pis.service");
+
+exports.getTaskNegotiations = async (taskId, user, token) => {
+  try {
+    if (!taskId) {
+      throw new Error("Task ID missing");
+    }
+
+    if (!user?.id) {
+      throw new Error("User missing");
+    }
+
+    console.log("🔍 Fetching negotiations for task:", taskId);
+
+    // Step 1: Check if any activity exists at all
+    const sample = await TaskActivity.findOne({
+      where: { taskId },
+      raw: true,
+    });
+
+    if (!sample) {
+      console.log("⚠️ No activity found for task:", taskId);
+      return [];
+    }
+
+    console.log("✅ Activity exists. Project:", sample.projectId);
+
+    // Step 2: Authorization
+    const role = await pisService.getUserRoleInProject(
+      sample.projectId,
+      user.id,
+      token
+    );
+
+    if (!role) {
+      throw new Error("Access denied");
+    }
+
+    console.log("✅ User role:", role);
+
+    // Step 3: Fetch negotiations
+    const negotiations = await TaskActivity.findAll({
+      where: {
+        taskId,
+        actionType: ["NEGOTIATION_REQUESTED", "NEGOTIATE"],
+      },
+      order: [["createdAt", "DESC"]],
+      raw: true,
+    });
+
+    console.log("📦 Raw negotiation rows:", negotiations.length);
+
+    if (!negotiations.length) {
+      console.log("⚠️ No negotiation records found for this task");
+      return [];
+    }
+
+    // Step 4: Safe metadata parsing
+    const formatted = negotiations.map((n) => {
+      let metadata = {};
+
+      try {
+        metadata =
+          typeof n.metadata === "string"
+            ? JSON.parse(n.metadata)
+            : n.metadata || {};
+      } catch (err) {
+        console.error("❌ Metadata parse failed:", err);
+      }
+
+      return {
+        id: n.id,
+        actionType: n.actionType,
+        performedBy: n.performedBy,
+        reason: metadata.reason || null,
+        proposedDeadline: metadata.proposedDeadline || null,
+        createdAt: n.createdAt,
+      };
+    });
+
+    console.log("✅ Negotiations formatted:", formatted.length);
+
+    return formatted;
+
+  } catch (error) {
+    console.error("❌ getTaskNegotiations ERROR:", error.message);
+    throw error;
+  }
+};
+
+exports.getTaskRejections = async (taskId, user, token) => {
+
+  if (!user?.id) throw new Error("User missing");
+
+  const sample = await TaskActivity.findOne({
+    where: { taskId },
+  });
+
+  if (!sample) return [];
+
+  const role = await pisService.getUserRoleInProject(
+    sample.projectId,
+    user.id,
+    token
+  );
+
+  if (!role) throw new Error("Access denied");
+
+  const rejections = await TaskActivity.findAll({
+    where: {
+      taskId,
+      actionType: [
+        "TASK_REJECTED",
+        "REJECT_TASK",
+        "WORK_REJECTED"
+      ],
+    },
+    order: [["createdAt", "DESC"]],
+    raw: true,
+  });
+
+  return rejections.map(r => ({
+    id: r.id,
+    actionType: r.actionType,
+    performedBy: r.performedBy,
+    reason: r.metadata?.reason || null,
+    createdAt: r.createdAt,
+  }));
+};

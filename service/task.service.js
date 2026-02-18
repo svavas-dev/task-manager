@@ -63,8 +63,8 @@ const payload = {
   startDate: data.startDate,
 
   // DB column name
-  deadline: data.endDate,
-};
+ deadline: data.deadline,}
+;
 
     return await taskRepo.create(payload);
 
@@ -121,7 +121,7 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
           : null,
 
         startDate: task.startDate,
-        endDate: task.deadline,
+        deadline: task.deadline,
 
         csf: csf
           ? { id: csf.id, name: csf.objective || csf.name }

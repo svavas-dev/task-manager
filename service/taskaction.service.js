@@ -290,39 +290,35 @@ await saveTaskVersion(
 
 
 
-const EDITABLE_STATUSES = [
-  "ASSIGNED",
-  "ACCEPTED",
-  "IN_PROGRESS",
-  "NEGOTIATION",
+const TERMINAL_STATUSES = [
+  "COMPLETED",
+  "FAILED",
+  "MISSED"
 ];
 
-const ALLOWED_FIELDS = [
-  "title",
-  "description",
-  "deadline",
-  "priority",
-  "expectedOutcome",
-];
+const FIELD_RULES = {
+  title: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
+  description: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
+  deadline: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
+  startDate: ["ASSIGNED", ],
+
+assigneeIds: ["ASSIGNED", "ACCEPTED", "BLOCKED"],
+
+  csfId: ["ASSIGNED"],
+  expectedOutcome: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
+  acceptanceSLA: ["ASSIGNED"]
+};
 
 exports.editTask = async (taskId, updates, user, token) => {
-
   return await sequelize.transaction(async (t) => {
 
-    /* ===============================
-       🔒 LOCK TASK
-    =============================== */
-const task = await Task.findByPk(taskId, {
-  transaction: t,
-  lock: t.LOCK.UPDATE,
-});
-
+    const task = await Task.findByPk(taskId, {
+      transaction: t,
+      lock: t.LOCK.UPDATE
+    });
 
     if (!task) throw new Error("Task not found");
 
-    /* ===============================
-       🔐 ROLE VALIDATION
-    =============================== */
     const role = await pisService.getUserRoleInProject(
       task.projectId,
       user.id,
@@ -332,23 +328,23 @@ const task = await Task.findByPk(taskId, {
     if (role !== "TEAM_LEAD")
       throw new Error("Only team leaders can edit tasks");
 
-    /* ===============================
-       🛑 STATUS VALIDATION
-    =============================== */
-    if (!EDITABLE_STATUSES.includes(task.status))
-      throw new Error(
-        `Task cannot be edited in ${task.status} state`
-      );
+    if (TERMINAL_STATUSES.includes(task.status))
+      throw new Error(`Cannot edit task in ${task.status} state`);
 
     const previousState = task.toJSON();
+    const oldStatus = task.status;   // ✅ Track old status
+    const oldProgress = task.progress;
+    const oldRisk = task.isAtRisk;
+
     const changedFields = {};
 
-    /* ===============================
-       🧠 APPLY CONTROLLED UPDATES
-    =============================== */
-    for (const field of ALLOWED_FIELDS) {
+    for (const field of Object.keys(updates)) {
 
-      if (updates[field] === undefined) continue;
+      if (!FIELD_RULES[field])
+        throw new Error(`${field} is not editable`);
+
+      if (!FIELD_RULES[field].includes(task.status))
+        throw new Error(`${field} cannot be edited in ${task.status} state`);
 
       if (field === "expectedOutcome" && task.level !== 0)
         throw new Error("Only parent tasks can modify expected outcomes");
@@ -360,7 +356,7 @@ const task = await Task.findByPk(taskId, {
         task[field] = newValue;
         changedFields[field] = {
           from: oldValue,
-          to: newValue,
+          to: newValue
         };
       }
     }
@@ -371,20 +367,43 @@ const task = await Task.findByPk(taskId, {
     task.lastUpdatedBy = user.id;
     task.lastAction = "TASK_EDITED";
 
+    // 🔁 Auto resolve negotiation
+    if (task.status === "NEGOTIATION") {
+      task.status = getNextStatus(
+        "NEGOTIATION",
+        "RESOLVE_NEGOTIATION",
+        "TEAM_LEAD"
+      );
+    }
+
+    // 🔁 If task was blocked, re-assign it
+    else if (task.status === "BLOCKED") {
+      task.status = "ASSIGNED";
+    }
+
     await task.save({ transaction: t });
 
-    /* ===============================
-       📝 AUDIT LOG
-    =============================== */
+    // ✅ SAVE VERSION ONLY IF IMPORTANT STATE CHANGED
+    if (
+      oldStatus !== task.status ||
+      oldProgress !== task.progress ||
+      oldRisk !== task.isAtRisk
+    ) {
+      await saveTaskVersion(
+        task,
+        user.id,
+        `EDIT: ${oldStatus} → ${task.status}`,
+        t
+      );
+    }
+
     await logTaskActivity({
       task,
       actionType: "TASK_EDITED",
       user,
       previousState,
-      metadata: {
-        changedFields,
-      },
-      transaction: t,
+      metadata: { changedFields },
+      transaction: t
     });
 
     return task;

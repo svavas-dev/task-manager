@@ -123,24 +123,29 @@ exports.applyActionEffects = async (
        🤝 NEGOTIATE
        - No row locking needed
     ===================================================== */
-    case "NEGOTIATE": {
+  case "NEGOTIATE": {
 
-      if (!payload?.reason?.trim())
-        throw new Error("Negotiation reason is required");
+  if (!payload?.reason?.trim())
+    throw new Error("Negotiation reason is required");
 
-      await logTaskActivity({
-        task,
-        actionType: "NEGOTIATION_REQUESTED",
-        user,
-        previousState,
-        metadata: {
-          reason: payload.reason.trim(),
-        },
-        transaction,
-      });
+  if (!payload?.proposedDeadline)
+    throw new Error("Proposed deadline is required");
 
-      break;
-    }
+  await logTaskActivity({
+    task,
+    actionType: "NEGOTIATION_REQUESTED",
+    user,
+    previousState,
+    metadata: {
+      reason: payload.reason.trim(),
+      proposedDeadline: payload.proposedDeadline,
+    },
+    transaction,
+  });
+
+  break;
+}
+
 
     /* =====================================================
        ❌ REJECT TASK (INITIAL ASSIGNMENT)
