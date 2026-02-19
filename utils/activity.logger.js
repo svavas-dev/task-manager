@@ -1,16 +1,15 @@
 const { TaskActivity } = require("../models");
 
 exports.logTaskActivity = async ({
-  task,
+  entity,                // 🔥 renamed from task (more generic)
   actionType,
   user,
   previousState = null,
   metadata = {},
   transaction,
 }) => {
-
-  if (!task?.id) {
-    throw new Error("logTaskActivity: task is required");
+  if (!entity?.id) {
+    throw new Error("logTaskActivity: entity is required");
   }
 
   if (!actionType) {
@@ -21,23 +20,41 @@ exports.logTaskActivity = async ({
     throw new Error("logTaskActivity: user is required");
   }
 
-  const newState = task.toJSON();
+  const newState = entity.toJSON();
 
-  // Optional: avoid noisy logs where nothing changed
+  // ✅ Detect changed fields (smart diff)
+  let changedFields = [];
+
+  if (previousState) {
+    changedFields = Object.keys(newState).filter(
+      (key) =>
+        JSON.stringify(previousState[key]) !==
+        JSON.stringify(newState[key])
+    );
+  }
+
   const stateChanged =
     previousState &&
     JSON.stringify(previousState) !== JSON.stringify(newState);
 
+  // ✅ Smart metadata structure
+  const enrichedMetadata = {
+    entityType: metadata.entityType || "TASK",      // TASK / SUBTASK / etc.
+    entityTitle: metadata.entityTitle || entity.title,
+    changedFields,
+    ...metadata,
+  };
+
   await TaskActivity.create(
     {
-      taskId: task.id,
-      projectId: task.projectId,
+      taskId: entity.taskId || entity.id, // supports subtasks
+      projectId: entity.projectId,
       actionType,
       performedBy: user.id,
       previousState: previousState || null,
       newState,
-      metadata: metadata || {},
-      stateChanged: stateChanged ?? true, // future filtering support
+      metadata: enrichedMetadata,
+      stateChanged: stateChanged ?? true,
     },
     { transaction }
   );

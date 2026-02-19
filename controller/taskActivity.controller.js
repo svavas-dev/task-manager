@@ -26,3 +26,37 @@ exports.getTaskActivity = async (req, res) => {
   }
 };
 
+// controllers/taskActivity.controller.js
+
+
+
+exports.getProjectActivity = async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const user = req.user;
+    const token = req.token;
+
+    // 👇 read limit from query
+    const limit = req.query.limit ? parseInt(req.query.limit) : null;
+
+    const activities = await taskActivityService.getProjectActivity(
+      projectId,
+      user,
+      token,
+      limit   // 👈 pass limit
+    );
+
+    res.status(200).json({
+      success: true,
+      data: activities,
+    });
+
+  } catch (err) {
+    console.error("GET PROJECT ACTIVITY ERROR:", err.message);
+
+    res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};

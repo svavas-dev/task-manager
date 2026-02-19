@@ -1,18 +1,20 @@
 const { TaskActivity } = require("../models");
 const pisService = require("./external/pis.service");
 
+
+// ==========================
+// 1️⃣ Task-Level Activity
+// ==========================
 exports.getTaskActivity = async (taskId, user, token) => {
 
   if (!user?.id) throw new Error("User missing");
 
-  // Fetch one activity to get projectId
   const sample = await TaskActivity.findOne({
     where: { taskId },
   });
 
   if (!sample) return [];
 
-  // Authorization check
   const role = await pisService.getUserRoleInProject(
     sample.projectId,
     user.id,
@@ -21,19 +23,62 @@ exports.getTaskActivity = async (taskId, user, token) => {
 
   if (!role) throw new Error("Access denied");
 
-  // Fetch full timeline
   const activities = await TaskActivity.findAll({
     where: { taskId },
     order: [["createdAt", "DESC"]],
     raw: true,
   });
 
-  return activities.map(a => ({
-    id: a.id,
-    actionType: a.actionType,
-    performedBy: a.performedBy,
-    previousState: a.previousState,
-    metadata: a.metadata,
-    createdAt: a.createdAt,
-  }));
+  return activities;
+};
+
+
+// ==========================
+// 2️⃣ Project-Level Activity  ✅ ADD THIS
+// ==========================
+const dayjs = require("dayjs");
+const relativeTime = require("dayjs/plugin/relativeTime");
+dayjs.extend(relativeTime);
+
+const { resolveUserNames } = require("../utils/userResolver");
+
+exports.getProjectActivity = async (
+  projectId,
+  user,
+  token,
+  limit = null
+) => {
+  if (!user?.id) throw new Error("User missing");
+
+  const role = await pisService.getUserRoleInProject(
+    projectId,
+    user.id,
+    token
+  );
+
+  if (!role) throw new Error("Access denied");
+
+  const activities = await TaskActivity.findAll({
+    where: { projectId },
+    order: [["createdAt", "DESC"]],
+    ...(limit && { limit }),
+    raw: true,
+  });
+
+  // ✅ Resolve UUID → Name
+  const enriched = await resolveUserNames(
+    activities,
+    ["performedBy"],
+    token
+  );
+
+  // ✅ Normalize response shape for frontend
+return enriched.map((activity) => ({
+  ...activity,
+  entityType: activity.metadata?.entityType,
+  entityTitle: activity.metadata?.entityTitle,
+  changedFields: activity.metadata?.changedFields || [],
+  timeAgo: dayjs(activity.createdAt).fromNow(),
+}));
+
 };

@@ -65,6 +65,13 @@ router.put(
   taskController.editTask
 );
 router.get("/:taskId/versions", authMiddleware, taskController.getTaskVersions);
+// routes/taskActivity.routes.js
+
+router.get(
+  "/projects/:projectId/activity",
+  authMiddleware,
+  taskActivityController.getProjectActivity
+);
 
 
  module.exports = router;
