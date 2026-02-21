@@ -32,8 +32,8 @@ app.use((err, req, res, next) => {
     console.log("✓ Database connected");
 
     // Uncomment if you want auto table sync
-    // await sequelize.sync({ alter: true });
-    // console.log("✅ Models synced");
+    await sequelize.sync({ alter: true });
+    console.log("✅ Models synced");
 
     const PORT = process.env.PORT || 7000;
 
