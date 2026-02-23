@@ -198,14 +198,16 @@ await saveTaskVersion(
 
 
     // Audit log
-    await logTaskActivity({
-      task: dbTask,
-      actionType: action,
-      user,
-      previousState,
-      transaction: t,
-    });
-
+ await logTaskActivity({
+  entity: dbTask,   // ✅ CORRECT KEY
+  actionType: action,
+  user,
+  previousState,
+  metadata: {
+    entityType: dbTask.level === 0 ? "TASK" : "SUBTASK",
+  },
+  transaction: t,
+});
     return dbTask;
   });
 
