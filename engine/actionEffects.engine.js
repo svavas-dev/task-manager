@@ -62,18 +62,18 @@ exports.applyActionEffects = async (
 
       task.submittedAt = new Date();
 
- await logTaskActivity({
-  entity: task,   // ✅ FIXED
+await logTaskActivity({
+  entity: task,
   actionType: "WORK_SUBMITTED",
   user,
   previousState,
   metadata: {
     entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    ...metadata
+    submissionId: submission.id,
+    version: nextVersion,
   },
   transaction,
 });
-
       break;
     }
 
