@@ -160,9 +160,13 @@ exports.performTaskAction = async (req, res) => {
     res.json({ success: true, data: updatedTask });
 
   } catch (err) {
-  console.error("❌ Task action failed:", error.response?.data);
-    res.status(400).json({ success: false, message: err.message });
-  }
+  console.error("❌ Task action failed:", err.message);
+
+  return res.status(400).json({
+    success: false,
+    message: err.message || "Task action failed",
+  });
+}
 };
 
 exports.taskActionController = async (req, res) => {
