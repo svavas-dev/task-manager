@@ -62,17 +62,17 @@ exports.applyActionEffects = async (
 
       task.submittedAt = new Date();
 
-      await logTaskActivity({
-        task,
-        actionType: "WORK_SUBMITTED",
-        user,
-        previousState,
-        metadata: {
-          submissionId: submission.id,
-          version: nextVersion,
-        },
-        transaction,
-      });
+ await logTaskActivity({
+  entity: task,   // ✅ FIXED
+  actionType: "WORK_SUBMITTED",
+  user,
+  previousState,
+  metadata: {
+    entityType: task.level === 0 ? "TASK" : "SUBTASK",
+    ...metadata
+  },
+  transaction,
+});
 
       break;
     }
@@ -104,18 +104,17 @@ exports.applyActionEffects = async (
 
       await latestSubmission.save({ transaction });
 
-      await logTaskActivity({
-        task,
-        actionType: "WORK_REJECTED",
-        user,
-        previousState,
-        metadata: {
-          submissionId: latestSubmission.id,
-          reason: payload.reason.trim(),
-        },
-        transaction,
-      });
-
+await logTaskActivity({
+  entity: task,   // ✅ FIXED
+  actionType: "WORK_REJECTED",
+  user,
+  previousState,
+  metadata: {
+    entityType: task.level === 0 ? "TASK" : "SUBTASK",
+    ...metadata
+  },
+  transaction,
+});
       break;
     }
 
@@ -130,18 +129,17 @@ exports.applyActionEffects = async (
 
   if (!payload?.proposedDeadline)
     throw new Error("Proposed deadline is required");
-
-  await logTaskActivity({
-    task,
-    actionType: "NEGOTIATION_REQUESTED",
-    user,
-    previousState,
-    metadata: {
-      reason: payload.reason.trim(),
-      proposedDeadline: payload.proposedDeadline,
-    },
-    transaction,
-  });
+await logTaskActivity({
+  entity: task,   // ✅ FIXED
+  actionType: "NEGOTIATION_REQUESTED",
+  user,
+  previousState,
+  metadata: {
+    entityType: task.level === 0 ? "TASK" : "SUBTASK",
+    ...metadata
+  },
+  transaction,
+});
 
   break;
 }
@@ -155,16 +153,17 @@ exports.applyActionEffects = async (
       if (!payload?.reason?.trim())
         throw new Error("Rejection reason required");
 
-      await logTaskActivity({
-        task,
-        actionType: "TASK_REJECTED",
-        user,
-        previousState,
-        metadata: {
-          reason: payload.reason.trim(),
-        },
-        transaction,
-      });
+    await logTaskActivity({
+  entity: task,   // ✅ FIXED
+  actionType: "TASK_REJECTED",
+  user,
+  previousState,
+  metadata: {
+    entityType: task.level === 0 ? "TASK" : "SUBTASK",
+    ...metadata
+  },
+  transaction,
+});
 
       break;
     }
@@ -179,17 +178,17 @@ exports.applyActionEffects = async (
 
       task.isAtRisk = true;
 
-      await logTaskActivity({
-        task,
-        actionType: "BLOCKER_RAISED",
-        user,
-        previousState,
-        metadata: {
-          reason: payload.reason.trim(),
-          details: payload.details || null,
-        },
-        transaction,
-      });
+ await logTaskActivity({
+  entity: task,   // ✅ FIXED
+  actionType: "BLOCKER_RAISED",
+  user,
+  previousState,
+  metadata: {
+    entityType: task.level === 0 ? "TASK" : "SUBTASK",
+    ...metadata
+  },
+  transaction,
+});
 
       break;
     }
