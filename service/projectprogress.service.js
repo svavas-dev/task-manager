@@ -1,54 +1,37 @@
 const Task = require("../models/tasks");
 const pisService = require("./external/pis.service");
 
-/* ======================================================
-   CALCULATE PROJECT PROGRESS (STATUS BASED ONLY)
-====================================================== */
 exports.calculateProjectProgress = async (projectId, token) => {
   try {
-    /* ===============================
-       1️⃣ VALIDATION
-    =============================== */
-    if (!projectId) {
-      throw new Error("ProjectId is required");
-    }
-
-    if (!token) {
-      throw new Error("Authorization token missing");
-    }
+    if (!projectId) throw new Error("ProjectId required");
+    if (!token) throw new Error("Auth token required");
 
     /* ===============================
-       2️⃣ FETCH CSFs FROM PIS
+       1️⃣ GET CSFs
     =============================== */
-    let csfs;
-    try {
-      csfs = await pisService.getProjectCSFs(projectId, token);
-    } catch (err) {
-      console.error("❌ Failed to fetch CSFs from PIS:", err.message);
-      throw new Error("Unable to fetch CSFs");
-    }
+    const csfs = await pisService.getProjectCSFs(projectId, token);
 
     if (!Array.isArray(csfs) || csfs.length === 0) {
-      return {
-        overallProgress: 0,
-        csfBreakdown: []
-      };
+      return { overallProgress: 0, csfBreakdown: [] };
     }
 
     /* ===============================
-       3️⃣ FETCH TASKS FROM DB
+       2️⃣ GET ALL LEVEL 0 TASKS
     =============================== */
-    const tasks = await Task.findAll({
-      where: { projectId },
+    const parentTasks = await Task.findAll({
+      where: {
+        projectId,
+        level: 0
+      },
       raw: true
     });
 
-    if (!tasks || tasks.length === 0) {
+    if (!parentTasks.length) {
       return {
         overallProgress: 0,
         csfBreakdown: csfs.map(c => ({
           csfId: c.id,
-          name: c.objective || c.name || "Unnamed CSF",
+          name: c.objective || c.name,
           weight: Number(c.weight || 0),
           progress: 0
         }))
@@ -56,113 +39,49 @@ exports.calculateProjectProgress = async (projectId, token) => {
     }
 
     /* ===============================
-       4️⃣ SEPARATE PARENTS & SUBTASKS
-    =============================== */
-    const parentTasks = tasks.filter(t => t.level === 0);
-    const subTasks = tasks.filter(t => t.level === 1);
-
-    /* ===============================
-       5️⃣ BUILD SUBTASK MAP
-    =============================== */
-    const subtaskMap = {};
-
-    subTasks.forEach(sub => {
-      if (!sub.parentTaskId) return;
-
-      const key = String(sub.parentTaskId);
-
-      if (!subtaskMap[key]) {
-        subtaskMap[key] = [];
-      }
-
-      subtaskMap[key].push(sub);
-    });
-
-    /* ===============================
-       6️⃣ CALCULATE PER CSF
+       3️⃣ CALCULATE CSF PROGRESS
     =============================== */
     let totalWeightedProgress = 0;
-    let csfBreakdown = [];
-
-    for (const csf of csfs) {
-
-      const csfId = String(csf.id);
-      const weight = Number(csf.weight || 0);
-
-      // Match parents safely
-      const csfParents = parentTasks.filter(
-        p => String(p.csfId) === csfId
-      );
-
-      let parentCompletions = [];
-
-      for (const parent of csfParents) {
-
-        const parentId = String(parent.id);
-        const subtasks = subtaskMap[parentId] || [];
-
-        let parentCompletion = 0;
-
-        /* ===============================
-           IF PARENT HAS SUBTASKS
-        =============================== */
-        if (subtasks.length > 0) {
-
-          const completed = subtasks.filter(
-            s => String(s.status).toUpperCase() === "COMPLETED"
-          ).length;
-
-          parentCompletion =
-            (completed / subtasks.length) * 100;
-
-        } else {
-
-          /* ===============================
-             NO SUBTASKS → USE PARENT STATUS
-          =============================== */
-          parentCompletion =
-            String(parent.status).toUpperCase() === "COMPLETED"
-              ? 100
-              : 0;
-        }
-
-        parentCompletions.push(parentCompletion);
-      }
-
-      /* ===============================
-         AVERAGE PARENT COMPLETION
-      =============================== */
-      const csfCompletion =
-        parentCompletions.length > 0
-          ? parentCompletions.reduce((a, b) => a + b, 0) /
-            parentCompletions.length
-          : 0;
-
-      const roundedCsfCompletion =
-        Number(csfCompletion.toFixed(2));
-
-      /* ===============================
-         ADD WEIGHTED CONTRIBUTION
-      =============================== */
-      totalWeightedProgress +=
-        roundedCsfCompletion * weight;
-
-      csfBreakdown.push({
-        csfId: csfId,
-        name: csf.objective || csf.name || "Unnamed CSF",
-        weight,
-        progress: roundedCsfCompletion
-      });
-    }
-
-    /* ===============================
-       7️⃣ NORMALIZE BY TOTAL WEIGHT
-    =============================== */
     const totalWeight = csfs.reduce(
       (sum, c) => sum + Number(c.weight || 0),
       0
     );
 
+    const csfBreakdown = csfs.map(csf => {
+
+      const csfId = String(csf.id);
+      const weight = Number(csf.weight || 0);
+
+      const csfParents = parentTasks.filter(
+        t => String(t.csfId) === csfId
+      );
+
+      const totalParents = csfParents.length;
+
+      const completedParents = csfParents.filter(
+        t => String(t.status).toUpperCase() === "COMPLETED"
+      ).length;
+
+      const csfProgress =
+        totalParents > 0
+          ? (completedParents / totalParents) * 100
+          : 0;
+
+      const rounded = Number(csfProgress.toFixed(2));
+
+      totalWeightedProgress += rounded * weight;
+
+      return {
+        csfId,
+        name: csf.objective || csf.name,
+        weight,
+        progress: rounded
+      };
+    });
+
+    /* ===============================
+       4️⃣ OVERALL PROJECT PROGRESS
+    =============================== */
     const overall =
       totalWeight > 0
         ? totalWeightedProgress / totalWeight
@@ -174,11 +93,7 @@ exports.calculateProjectProgress = async (projectId, token) => {
     };
 
   } catch (err) {
-    console.error("💥 PROJECT PROGRESS SERVICE ERROR:", err.message);
-
-    return {
-      overallProgress: 0,
-      csfBreakdown: []
-    };
+    console.error("PROJECT PROGRESS ERROR:", err.message);
+    return { overallProgress: 0, csfBreakdown: [] };
   }
 };
