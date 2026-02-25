@@ -1,7 +1,7 @@
 const { TaskActivity } = require("../models");
 
 exports.logTaskActivity = async ({
-  entity,                // 🔥 renamed from task (more generic)
+  entity,
   actionType,
   user,
   previousState = null,
@@ -22,39 +22,51 @@ exports.logTaskActivity = async ({
 
   const newState = entity.toJSON();
 
-  // ✅ Detect changed fields (smart diff)
+  /* ===============================
+     Detect meaningful changed fields
+  =============================== */
   let changedFields = [];
 
   if (previousState) {
-    changedFields = Object.keys(newState).filter(
-      (key) =>
+    changedFields = Object.keys(newState).filter((key) => {
+      if (["updatedAt", "createdAt"].includes(key)) return false;
+
+      return (
         JSON.stringify(previousState[key]) !==
         JSON.stringify(newState[key])
-    );
+      );
+    });
   }
 
-  const stateChanged =
-    previousState &&
-    JSON.stringify(previousState) !== JSON.stringify(newState);
+  /* ===============================
+     Always generate a CLEAN MESSAGE
+  =============================== */
+  const entityType =
+    metadata.entityType ||
+    (entity.level === 0 ? "task" : "subtask");
 
-  // ✅ Smart metadata structure
-  const enrichedMetadata = {
-    entityType: metadata.entityType || "TASK",      // TASK / SUBTASK / etc.
-    entityTitle: metadata.entityTitle || entity.title,
-    changedFields,
-    ...metadata,
-  };
+  const entityTitle =
+    metadata.entityTitle || entity.title;
+
+  const message =
+    metadata.message ||
+    exports.generateActivityMessage(actionType, entity);
 
   await TaskActivity.create(
     {
-      taskId: entity.taskId || entity.id, // supports subtasks
+      taskId: entity.taskId || entity.id,
       projectId: entity.projectId,
       actionType,
       performedBy: user.id,
       previousState: previousState || null,
       newState,
-      metadata: enrichedMetadata,
-      stateChanged: stateChanged ?? true,
+      metadata: {
+        entityType,
+        entityTitle,
+        message,
+        changedFields,
+      },
+      stateChanged: true,
     },
     { transaction }
   );

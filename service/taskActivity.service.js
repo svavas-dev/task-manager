@@ -1,12 +1,53 @@
 const { TaskActivity } = require("../models");
 const pisService = require("./external/pis.service");
+const { resolveUserNames } = require("../utils/userResolver");
 
+const dayjs = require("dayjs");
+const relativeTime = require("dayjs/plugin/relativeTime");
+dayjs.extend(relativeTime);
 
-// ==========================
-// 1️⃣ Task-Level Activity
-// ==========================
+/* =========================================================
+   🔹 Utility: Format Activities (Shared by both APIs)
+========================================================= */
+const formatActivities = async (activities, token) => {
+  if (!Array.isArray(activities) || activities.length === 0) {
+    return [];
+  }
+
+  // 🔹 Resolve UUID → Name using YOUR resolver
+  const enriched = await resolveUserNames(
+    activities,
+    ["performedBy"],
+    token
+  );
+
+  return enriched.map((activity) => {
+    const metadata = activity.metadata || {};
+
+    return {
+      id: activity.id,
+      actionType: activity.actionType,
+
+      // Now replaced with actual name
+      performedBy: activity.performedBy || "Unknown User",
+
+      // Always prefer stored message
+      message: metadata.message || null,
+
+      entityType: metadata.entityType || null,
+      entityTitle: metadata.entityTitle || null,
+      changedFields: metadata.changedFields || [],
+
+      timeAgo: dayjs(activity.createdAt).fromNow(),
+      createdAt: activity.createdAt,
+    };
+  });
+};
+
+/* =========================================================
+   1️⃣ TASK-LEVEL ACTIVITY
+========================================================= */
 exports.getTaskActivity = async (taskId, user, token) => {
-
   if (!user?.id) throw new Error("User missing");
 
   const sample = await TaskActivity.findOne({
@@ -15,6 +56,7 @@ exports.getTaskActivity = async (taskId, user, token) => {
 
   if (!sample) return [];
 
+  // 🔐 Authorization
   const role = await pisService.getUserRoleInProject(
     sample.projectId,
     user.id,
@@ -29,19 +71,12 @@ exports.getTaskActivity = async (taskId, user, token) => {
     raw: true,
   });
 
-  return activities;
+  return await formatActivities(activities, token);
 };
 
-
-// ==========================
-// 2️⃣ Project-Level Activity  ✅ ADD THIS
-// ==========================
-const dayjs = require("dayjs");
-const relativeTime = require("dayjs/plugin/relativeTime");
-dayjs.extend(relativeTime);
-
-const { resolveUserNames } = require("../utils/userResolver");
-
+/* =========================================================
+   2️⃣ PROJECT-LEVEL ACTIVITY
+========================================================= */
 exports.getProjectActivity = async (
   projectId,
   user,
@@ -50,6 +85,7 @@ exports.getProjectActivity = async (
 ) => {
   if (!user?.id) throw new Error("User missing");
 
+  // 🔐 Authorization
   const role = await pisService.getUserRoleInProject(
     projectId,
     user.id,
@@ -61,24 +97,9 @@ exports.getProjectActivity = async (
   const activities = await TaskActivity.findAll({
     where: { projectId },
     order: [["createdAt", "DESC"]],
-    ...(limit && { limit }),
+    ...(limit ? { limit } : {}),
     raw: true,
   });
 
-  // ✅ Resolve UUID → Name
-  const enriched = await resolveUserNames(
-    activities,
-    ["performedBy"],
-    token
-  );
-
-  // ✅ Normalize response shape for frontend
-return enriched.map((activity) => ({
-  ...activity,
-  entityType: activity.metadata?.entityType,
-  entityTitle: activity.metadata?.entityTitle,
-  changedFields: activity.metadata?.changedFields || [],
-  timeAgo: dayjs(activity.createdAt).fromNow(),
-}));
-
+  return await formatActivities(activities, token);
 };

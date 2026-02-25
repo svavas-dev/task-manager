@@ -1,11 +1,21 @@
 const iamService = require("../service/iam.service");
 
 exports.resolveUserNames = async (dataArray, fields, token) => {
+  // ✅ Safety guards
+  if (!Array.isArray(dataArray) || dataArray.length === 0) {
+    return dataArray;
+  }
+
+  // 🔥 FIX: ensure fields is always an array
+  if (!Array.isArray(fields)) {
+    fields = [fields];
+  }
+
   const userIds = [];
 
   dataArray.forEach((item) => {
     fields.forEach((field) => {
-      if (item[field]) {
+      if (item && item[field]) {
         userIds.push(item[field]);
       }
     });
@@ -15,7 +25,14 @@ exports.resolveUserNames = async (dataArray, fields, token) => {
 
   if (uniqueIds.length === 0) return dataArray;
 
-  const users = await iamService.getUsersByIds(uniqueIds, token);
+  let users = [];
+
+  try {
+    users = await iamService.getUsersByIds(uniqueIds, token);
+  } catch (err) {
+    console.error("IAM resolve failed:", err.message);
+    return dataArray; // graceful fallback
+  }
 
   const userMap = {};
 

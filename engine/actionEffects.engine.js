@@ -1,6 +1,4 @@
-const { Task, TaskComment, TaskAttachment, TaskSubmission } = require("../models");
-
-
+const { Task, TaskAttachment, TaskSubmission } = require("../models");
 const { logTaskActivity } = require("../utils/activity.logger");
 
 exports.applyActionEffects = async (
@@ -18,16 +16,12 @@ exports.applyActionEffects = async (
 
     /* =====================================================
        🟢 SUBMIT WORK
-       - Create submission
-       - Attach files
-       - No row locking required
     ===================================================== */
     case "SUBMIT_WORK": {
 
       if (!payload?.workDescription?.trim())
         throw new Error("Work description is required");
 
-      // 🔹 Read last submission (NO LOCK)
       const lastSubmission = await TaskSubmission.findOne({
         where: { taskId: task.id },
         order: [["versionNumber", "DESC"]],
@@ -38,7 +32,6 @@ exports.applyActionEffects = async (
         ? lastSubmission.versionNumber + 1
         : 1;
 
-      // 🔹 Create submission
       const submission = await TaskSubmission.create({
         taskId: task.id,
         submittedBy: user.id,
@@ -47,7 +40,6 @@ exports.applyActionEffects = async (
         status: "PENDING",
       }, { transaction });
 
-      // 🔹 Attachments
       if (req?.files?.length) {
         for (const file of req.files) {
           await TaskAttachment.create({
@@ -62,36 +54,34 @@ exports.applyActionEffects = async (
 
       task.submittedAt = new Date();
 
-await logTaskActivity({
-  entity: task,
-  actionType: "WORK_SUBMITTED",
-  user,
-  previousState,
-  metadata: {
-    entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    submissionId: submission.id,
-    version: nextVersion,
-  },
-  transaction,
-});
+      await logTaskActivity({
+        entity: task,
+        actionType: "WORK_SUBMITTED",
+        user,
+        previousState,
+        metadata: {
+          message: `submitted work for ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+          submissionId: submission.id,
+          version: nextVersion,
+        },
+        transaction,
+      });
+
       break;
     }
 
     /* =====================================================
        🔁 REJECT WORK
-       - Lock only the submission row being updated
     ===================================================== */
     case "REJECT_WORK": {
 
       if (!payload?.reason?.trim())
         throw new Error("Rejection reason is mandatory");
 
-      // 🔹 Lock ONLY the submission row
       const latestSubmission = await TaskSubmission.findOne({
         where: { taskId: task.id, status: "PENDING" },
         order: [["versionNumber", "DESC"]],
         transaction,
-      
       });
 
       if (!latestSubmission)
@@ -104,66 +94,67 @@ await logTaskActivity({
 
       await latestSubmission.save({ transaction });
 
-await logTaskActivity({
-  entity: task,   // ✅ FIXED
-  actionType: "WORK_REJECTED",
-  user,
-  previousState,
-  metadata: {
-    entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    ...metadata
-  },
-  transaction,
-});
+      await logTaskActivity({
+        entity: task,
+        actionType: "WORK_REJECTED",
+        user,
+        previousState,
+        metadata: {
+          message: `rejected submission for ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+          reason: payload.reason.trim(),
+        },
+        transaction,
+      });
+
       break;
     }
 
     /* =====================================================
        🤝 NEGOTIATE
-       - No row locking needed
     ===================================================== */
-  case "NEGOTIATE": {
+    case "NEGOTIATE": {
 
-  if (!payload?.reason?.trim())
-    throw new Error("Negotiation reason is required");
+      if (!payload?.reason?.trim())
+        throw new Error("Negotiation reason is required");
 
-  if (!payload?.proposedDeadline)
-    throw new Error("Proposed deadline is required");
-await logTaskActivity({
-  entity: task,   // ✅ FIXED
-  actionType: "NEGOTIATION_REQUESTED",
-  user,
-  previousState,
-  metadata: {
-    entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    ...metadata
-  },
-  transaction,
-});
+      if (!payload?.proposedDeadline)
+        throw new Error("Proposed deadline is required");
 
-  break;
-}
+      await logTaskActivity({
+        entity: task,
+        actionType: "NEGOTIATION_REQUESTED",
+        user,
+        previousState,
+        metadata: {
+          message: `requested negotiation on ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+          reason: payload.reason.trim(),
+          proposedDeadline: payload.proposedDeadline,
+        },
+        transaction,
+      });
 
+      break;
+    }
 
     /* =====================================================
-       ❌ REJECT TASK (INITIAL ASSIGNMENT)
+       ❌ REJECT TASK
     ===================================================== */
     case "REJECT_TASK": {
 
       if (!payload?.reason?.trim())
         throw new Error("Rejection reason required");
 
-    await logTaskActivity({
-  entity: task,   // ✅ FIXED
-  actionType: "TASK_REJECTED",
-  user,
-  previousState,
-  metadata: {
-    entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    ...metadata
-  },
-  transaction,
-});
+      await logTaskActivity({
+        entity: task,
+        actionType: "TASK_REJECTED",
+        user,
+        previousState,
+        metadata: {
+          message: `rejected ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+          reason: payload.reason.trim(),
+        },
+        transaction,
+      });
 
       break;
     }
@@ -178,17 +169,18 @@ await logTaskActivity({
 
       task.isAtRisk = true;
 
- await logTaskActivity({
-  entity: task,   // ✅ FIXED
-  actionType: "BLOCKER_RAISED",
-  user,
-  previousState,
-  metadata: {
-    entityType: task.level === 0 ? "TASK" : "SUBTASK",
-    ...metadata
-  },
-  transaction,
-});
+      await logTaskActivity({
+        entity: task,
+        actionType: "BLOCKER_RAISED",
+        user,
+        previousState,
+        metadata: {
+          message: `raised blocker on ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+          reason: payload.reason.trim(),
+          details: payload.details || null,
+        },
+        transaction,
+      });
 
       break;
     }
@@ -199,21 +191,20 @@ await logTaskActivity({
     case "REOPEN_TASK": {
 
       await logTaskActivity({
-        task,
+        entity: task,
         actionType: "TASK_REOPENED",
         user,
         previousState,
+        metadata: {
+          message: `reopened ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+        },
         transaction,
       });
 
       break;
     }
 
-    /* =====================================================
-       DEFAULT
-    ===================================================== */
     default:
       break;
   }
 };
-
