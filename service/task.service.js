@@ -10,7 +10,7 @@ const getRoleSafe = async (projectId, userId, token) => {
   }
 
   try {
-    return await pisService.getUserRoleInProject(projectId, userId, token);
+    return await pisService.getUserRoleInProject(projectId,  token);
   } catch (err) {
     console.error("PIS ROLE CHECK FAILED:", err.message);
     throw new Error("Authorization service unavailable");

@@ -16,7 +16,7 @@ exports.getAttachments = async (taskId, user, token) => {
 
   const role = await pisService.getUserRoleInProject(
     task.projectId,
-    user.id,
+ 
     token
   );
 
@@ -106,7 +106,7 @@ exports.getTaskNegotiations = async (taskId, user, token) => {
     // Step 2: Authorization
     const role = await pisService.getUserRoleInProject(
       sample.projectId,
-      user.id,
+    
       token
     );
 
@@ -178,7 +178,7 @@ exports.getTaskRejections = async (taskId, user, token) => {
 
   const role = await pisService.getUserRoleInProject(
     sample.projectId,
-    user.id,
+
     token
   );
 

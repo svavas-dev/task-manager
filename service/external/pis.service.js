@@ -6,10 +6,10 @@ const PIS_BASE_URL = process.env.PIS_BASE_URL;
 /* ======================================================
    GET USER ROLE IN PROJECT
 ====================================================== */
-exports.getUserRoleInProject = async (projectId, userId, token) => {
+exports.getUserRoleInProject = async (projectId, token) => {
   try {
     const res = await axios.get(
-      `${PIS_BASE_URL}/api/projreg/project/${projectId}/role/${userId}`,
+      `${PIS_BASE_URL}/api/projreg/project/${projectId}/role`,
       {
         headers: { Authorization: `Bearer ${token}` },
       }
@@ -22,7 +22,6 @@ exports.getUserRoleInProject = async (projectId, userId, token) => {
     throw new Error("Unable to fetch user role from PIS");
   }
 };
-
 
 /* ======================================================
    GET PROJECT CSFs

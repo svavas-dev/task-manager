@@ -59,7 +59,7 @@ exports.getTaskActivity = async (taskId, user, token) => {
   // 🔐 Authorization
   const role = await pisService.getUserRoleInProject(
     sample.projectId,
-    user.id,
+   
     token
   );
 
@@ -88,7 +88,7 @@ exports.getProjectActivity = async (
   // 🔐 Authorization
   const role = await pisService.getUserRoleInProject(
     projectId,
-    user.id,
+
     token
   );
 

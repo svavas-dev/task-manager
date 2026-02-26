@@ -81,9 +81,9 @@ const syncParentFromSubtasks = async (parentId, transaction) => {
 /* =====================================================
    ROLE FETCH WRAPPER
 ===================================================== */
-const getRoleSafe = async (projectId, userId, token) => {
+const getRoleSafe = async (projectId,  token) => {
   try {
-    return await pisService.getUserRoleInProject(projectId, userId, token);
+    return await pisService.getUserRoleInProject(projectId,  token);
   } catch {
     throw new Error("Authorization service unavailable");
   }
@@ -323,7 +323,7 @@ exports.editTask = async (taskId, updates, user, token) => {
 
     const role = await pisService.getUserRoleInProject(
       task.projectId,
-      user.id,
+ 
       token
     );
 
