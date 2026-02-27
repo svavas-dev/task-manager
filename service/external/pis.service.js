@@ -2,7 +2,7 @@ const axios = require("axios");
 
 const PIS_BASE_URL = process.env.PIS_BASE_URL;
 // should be: http://localhost:4000
-
+console.log("🚨 PIS_BASE_URL IN PRODUCTION:", PIS_BASE_URL);
 /* ======================================================
    GET USER ROLE IN PROJECT
 ====================================================== */
