@@ -1,4 +1,4 @@
-exports.generateActivityMessage = (action, task) => {
+const generateActivityMessage = (action, task) => {
   const title = task.title;
   const type = task.level === 0 ? "task" : "subtask";
 
@@ -34,4 +34,8 @@ exports.generateActivityMessage = (action, task) => {
     default:
       return `updated ${type} "${title}"`;
   }
+};
+
+module.exports = {
+  generateActivityMessage,
 };

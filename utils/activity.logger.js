@@ -1,6 +1,9 @@
 const { TaskActivity } = require("../models");
 
-exports.logTaskActivity = async ({
+// 🔥 Import the generator from the other file
+const { generateActivityMessage } = require("./activityMessage.helper");
+
+const logTaskActivity = async ({
   entity,
   actionType,
   user,
@@ -8,6 +11,7 @@ exports.logTaskActivity = async ({
   metadata = {},
   transaction,
 }) => {
+
   if (!entity?.id) {
     throw new Error("logTaskActivity: entity is required");
   }
@@ -39,7 +43,7 @@ exports.logTaskActivity = async ({
   }
 
   /* ===============================
-     Always generate a CLEAN MESSAGE
+     Generate clean message
   =============================== */
   const entityType =
     metadata.entityType ||
@@ -50,7 +54,7 @@ exports.logTaskActivity = async ({
 
   const message =
     metadata.message ||
-    exports.generateActivityMessage(actionType, entity);
+    generateActivityMessage(actionType, entity);
 
   await TaskActivity.create(
     {
@@ -70,4 +74,8 @@ exports.logTaskActivity = async ({
     },
     { transaction }
   );
+};
+
+module.exports = {
+  logTaskActivity,
 };
