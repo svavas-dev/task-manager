@@ -122,7 +122,7 @@ exports.performTaskAction = async (
     throw new Error("Only parent tasks can be marked as done");
 
   // Authorization
-  const role = await getRoleSafe(task.projectId, user.id, token);
+ const role = await getRoleSafe(task.projectId, token);
   if (!role) throw new Error("User not part of project");
 
   const isAssignee = task.assigneeIds?.includes(user.id);
