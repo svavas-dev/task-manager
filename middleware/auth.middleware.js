@@ -12,11 +12,13 @@ module.exports = (req, res, next) => {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    req.user = decoded;   // identity
-    req.token = token;    // original JWT for service-to-service calls
+    req.user = decoded;   // decoded payload
+    req.token = token;    // raw JWT (IMPORTANT)
 
     next();
+
   } catch (err) {
+    console.log("JWT VERIFY ERROR:", err.message);
     return res.status(401).json({ message: "Invalid or expired token" });
   }
 };
