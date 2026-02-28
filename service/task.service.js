@@ -86,8 +86,9 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
     if (!user?.id) throw new Error("User missing");
 
     const role = await getRoleSafe(projectId, user.id, token);
-    if (role !== "TEAM_LEAD")
+    if (role !== "TEAM_LEAD") {
       throw new Error("Only leaders can view all tasks");
+    }
 
     /* 1️⃣ Fetch raw tasks */
     const tasks = await taskRepo.findByProject(projectId);
@@ -98,13 +99,22 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
       pisService.getProjectCSFs(projectId, token),
     ]);
 
-    /* 3️⃣ Build Task Map */
     const taskMap = {};
     const rootTasks = [];
 
     tasks.forEach((task) => {
-      const assigneeId = task.assigneeIds?.[0] || null;
-      const member = members.find((m) => m.id === assigneeId);
+      const taskAssigneeIds = task.assigneeIds || [];
+
+      const assignees = members
+        .filter((m) =>
+          taskAssigneeIds.map(String).includes(String(m.id))
+        )
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          role: m.role,
+        }));
+
       const csf = csfs.find((c) => c.id === task.csfId);
 
       taskMap[task.id] = {
@@ -113,12 +123,12 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
         description: task.description,
         expectedOutcome: task.expectedOutcome,
 
-        status: task.status.toLowerCase().replace("_", "-"),
+        status: task.status.toLowerCase().replace(/_/g, "-"),
         priority: task.priority.toLowerCase(),
 
-        assignee: member
-          ? { id: member.id, name: member.name, role: member.role }
-          : null,
+        // 🔥 STANDARDIZED
+        assigneeIds: taskAssigneeIds,
+        assignees: assignees,
 
         startDate: task.startDate,
         deadline: task.deadline,
@@ -133,11 +143,11 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
 
-        subtasks: [], // 🔥 KEY FIELD
+        subtasks: [],
       };
     });
 
-    /* 4️⃣ Construct Hierarchy */
+    /* 4️⃣ Build hierarchy */
     Object.values(taskMap).forEach((task) => {
       if (task.parentTaskId && taskMap[task.parentTaskId]) {
         taskMap[task.parentTaskId].subtasks.push(task);
@@ -146,7 +156,6 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
       }
     });
 
-    /* 5️⃣ Return ONLY root tasks (children nested) */
     return rootTasks;
 
   } catch (err) {
