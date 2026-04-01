@@ -81,10 +81,25 @@ const syncParentFromSubtasks = async (parentId, transaction) => {
 /* =====================================================
    ROLE FETCH WRAPPER
 ===================================================== */
-const getRoleSafe = async (projectId,  token) => {
+const getRoleSafe = async (projectId, userId, token) => {
+  if (!projectId || !userId) {
+    throw new Error("ProjectId or UserId missing");
+  }
+
   try {
-    return await pisService.getUserRoleInProject(projectId,  token);
-  } catch {
+    const roleData = await pisService.getUserRoleInProject(projectId, token);
+
+    console.log("🔎 ROLE DATA FROM PIS:", roleData);
+
+    const projectRole = roleData?.projectRole;
+
+    if (!projectRole) {
+      throw new Error("User not part of project");
+    }
+
+    return String(projectRole).toUpperCase(); // 🔥 returns "LEADER"
+  } catch (err) {
+    console.error("PIS ROLE CHECK FAILED:", err.message);
     throw new Error("Authorization service unavailable");
   }
 };

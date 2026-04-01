@@ -4,18 +4,43 @@ const pisService = require("./external/pis.service");
 /* =====================================================
    SAFE ROLE FETCH WRAPPER
 ===================================================== */
-const getRoleSafe = async (projectId, userId, token) => {
-  if (!projectId || !userId) {
-    throw new Error("ProjectId or UserId missing");
-  }
-
+const getUserRoleInProject = async (req, res) => {
   try {
-    return await pisService.getUserRoleInProject(projectId,  token);
+    const projectId = req.params.projectId;
+    const userId = req.user.id;
+
+    if (!projectId || !userId) {
+      return res.status(400).json({
+        message: "projectId & userId required"
+      });
+    }
+
+    const roleRecord = await ProjectTeam.findOne({
+      where: { projectId, userId },
+      attributes: ["projectRole", "role", "category"],
+    });
+
+    if (!roleRecord) {
+      return res.status(404).json({
+        projectRole: null,
+        role: null,
+        category: null
+      });
+    }
+
+    return res.status(200).json({
+      projectRole: roleRecord.projectRole, // 🔥 authority
+      role: roleRecord.role,               // 🔥 functional role
+      category: roleRecord.category        // 🔥 grouping
+    });
+
   } catch (err) {
-    console.error("PIS ROLE CHECK FAILED:", err.message);
-    throw new Error("Authorization service unavailable");
+    console.error("GET USER ROLE FAILED:", err);
+    return res.status(500).json({
+      message: "Role fetch failed"
+    });
   }
-}
+};
 
 /* =====================================================
    CREATE TASK
