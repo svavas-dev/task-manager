@@ -22,7 +22,7 @@ exports.getAttachments = async (taskId, user, token) => {
 
   const isAssignee = task.assigneeIds?.includes(user.id);
 
-  if (role !== "TEAM_LEAD" && !isAssignee) {
+  if (role !== "LEADER" && !isAssignee) {
     throw new Error("Access denied");
   }
 

@@ -95,7 +95,7 @@ const PERMISSIONS = {
     "NEGOTIATE",
   ],
 
-  TEAM_LEAD: [
+  LEADER: [
     "APPROVE_WORK",
     "REJECT_WORK",
     "RESOLVE_BLOCKER",

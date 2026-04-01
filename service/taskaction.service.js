@@ -327,7 +327,7 @@ exports.editTask = async (taskId, updates, user, token) => {
       token
     );
 
-    if (role !== "TEAM_LEAD")
+    if (role !== "LEADER")
       throw new Error("Only team leaders can edit tasks");
 
     if (TERMINAL_STATUSES.includes(task.status))
@@ -374,7 +374,7 @@ exports.editTask = async (taskId, updates, user, token) => {
       task.status = getNextStatus(
         "NEGOTIATION",
         "RESOLVE_NEGOTIATION",
-        "TEAM_LEAD"
+        "LEADER"
       );
     }
 

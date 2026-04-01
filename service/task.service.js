@@ -34,7 +34,7 @@ exports.createTask = async (data, user, token) => {
     const role = await getRoleSafe(data.projectId, user.id, token);
 
     if (!role) throw new Error("User not part of project");
-    if (role !== "TEAM_LEAD") throw new Error("Only team leaders can create tasks");
+    if (role !== "LEADER") throw new Error("Only team leaders can create tasks");
     console.log("🧪 FULL REQUEST BODY:", data);
 
 const payload = {
@@ -86,7 +86,7 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
     if (!user?.id) throw new Error("User missing");
 
     const role = await getRoleSafe(projectId, user.id, token);
-    if (role !== "TEAM_LEAD") {
+    if (role !== "LEADER") {
       throw new Error("Only leaders can view all tasks");
     }
 
@@ -283,7 +283,7 @@ exports.getTasksByStatus = async (projectId, status, user, token) => {
     const role = await getRoleSafe(projectId, user.id, token);
     if (!role) throw new Error("User not part of project");
 
-    if (role === "TEAM_LEAD") {
+    if (role === "LEADER") {
       return await taskRepo.findByStatus(projectId, status);
     }
 
@@ -310,7 +310,7 @@ exports.getTaskDetail = async (taskId, user, token) => {
     ?.map(String)
     .includes(String(user.id));
 
-  if (role !== "TEAM_LEAD" && !isAssignee) {
+  if (role !== "LEADER" && !isAssignee) {
     throw new Error("Access denied");
   }
 
