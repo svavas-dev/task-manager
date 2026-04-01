@@ -14,19 +14,31 @@ const getRoleSafe = async (projectId, userId, token) => {
 
     console.log("🔎 ROLE DATA FROM PIS:", roleData);
 
-    const projectRole = roleData?.projectRole;
+    let projectRole;
+
+    if (typeof roleData === "string") {
+      console.warn("⚠️ Wrong response shape, got:", roleData);
+
+      if (roleData.toLowerCase() === "owner") {
+        projectRole = "LEADER";
+      }
+    } else {
+      projectRole = roleData?.projectRole;
+    }
+
+    console.log("✅ FINAL PROJECT ROLE:", projectRole);
 
     if (!projectRole) {
       throw new Error("User not part of project");
     }
 
-    return String(projectRole).toUpperCase(); // 🔥 KEY FIX
+    return String(projectRole).toUpperCase();
+
   } catch (err) {
     console.error("PIS ROLE CHECK FAILED:", err.message);
     throw new Error("Authorization service unavailable");
   }
 };
-
 /* =====================================================
    CREATE TASK
 ===================================================== */
