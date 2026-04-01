@@ -15,7 +15,7 @@ const getRoleSafe = async (projectId, userId, token) => {
     console.error("PIS ROLE CHECK FAILED:", err.message);
     throw new Error("Authorization service unavailable");
   }
-};
+}
 
 /* =====================================================
    CREATE TASK
