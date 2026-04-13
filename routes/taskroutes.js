@@ -8,14 +8,20 @@ const misc=require("../controller/misc.controller")
 const upload = multer({ dest: "uploads/" });
 const taskActivityController = require("../controller/taskActivity.controller")
 const projectProgressController = require("../controller/projectProgress.controller")
+const kpicontroller = require("../controller/kpi.controller")
 // Create Task
 router.post(
   "/",
   authMiddleware,           
   taskController.createTask 
 );
-
+console.log("✅ KPI ROUTE FILE LOADED");
 // LIST ROUTES
+router.get(
+  "/kpi/project/:projectId/users/:userId/performance",
+  authMiddleware,
+  kpicontroller.getUserKPIs
+);
 router.get("/project/:projectId/all", authMiddleware, taskController.getAllTasks);
 router.get("/project/:projectId/my", authMiddleware, taskController.getMyTasks);
 router.get("/project/:projectId/status/:status", authMiddleware, taskController.getTasksByStatus);
@@ -56,6 +62,7 @@ router.get(
   authMiddleware,
   taskActivityController.getTaskActivity
 );
+
 
 router.get("/:taskId/rejections", authMiddleware, misc.getRejections);
 router.get("/:taskId/negotiations", authMiddleware, misc.getNegotiations);
