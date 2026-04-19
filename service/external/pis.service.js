@@ -8,9 +8,6 @@ console.log("🚨 PIS_BASE_URL IN PRODUCTION:", PIS_BASE_URL);
 ====================================================== */
 exports.getUserRoleInProject = async (projectId, token) => {
   try {
-    console.log("🔎 TOKEN RECEIVED IN SERVICE:", token);
-    console.log("🔎 FULL HEADER SENT TO PIS:", `Bearer ${token}`);
-
     const res = await axios.get(
       `${PIS_BASE_URL}/api/projreg/project/${projectId}/role`,
       {
@@ -18,7 +15,7 @@ exports.getUserRoleInProject = async (projectId, token) => {
       }
     );
 
-    return res.data.role;
+    return res.data;
 
   } catch (err) {
     console.error("PIS ROLE FETCH ERROR:", err.response?.data || err.message);
