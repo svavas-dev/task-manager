@@ -85,7 +85,7 @@ NEGOTIATION: {
 
 const PERMISSIONS = {
 
-  TEAM_MEMBER: [
+  MEMBER: [
     "ACCEPT_TASK",
     "REJECT_TASK",
     "START_WORK",
