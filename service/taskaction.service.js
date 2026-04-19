@@ -137,13 +137,14 @@ exports.performTaskAction = async (
     throw new Error("Only parent tasks can be marked as done");
 
   // Authorization
- const role = await getRoleSafe(task.projectId, token);
+const role = await getRoleSafe(task.projectId, user.id, token);
   if (!role) throw new Error("User not part of project");
 
-  const isAssignee = task.assigneeIds?.includes(user.id);
-  if (role === "TEAM_MEMBER" && !isAssignee)
-    throw new Error("You are not assigned to this task");
+const isAssignee = task.assigneeIds?.includes(user.id);
 
+if (role !== "LEADER" && !isAssignee) {
+  throw new Error("You are not assigned to this task");
+}
   // MARK_AS_DONE validation
   if (action === "MARK_AS_DONE") {
     const subtasks = await Task.findAll({
