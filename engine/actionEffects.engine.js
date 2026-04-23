@@ -112,29 +112,35 @@ exports.applyActionEffects = async (
     /* =====================================================
        🤝 NEGOTIATE
     ===================================================== */
-    case "NEGOTIATE": {
+  case "NEGOTIATE": {
 
-      if (!payload?.reason?.trim())
-        throw new Error("Negotiation reason is required");
+  if (!payload?.reason?.trim())
+    throw new Error("Negotiation reason is required");
 
-      if (!payload?.proposedDeadline)
-        throw new Error("Proposed deadline is required");
+  if (!payload?.proposedDeadline)
+    throw new Error("Proposed deadline is required");
 
-      await logTaskActivity({
-        entity: task,
-        actionType: "NEGOTIATION_REQUESTED",
-        user,
-        previousState,
-        metadata: {
-          message: `requested negotiation on ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
-          reason: payload.reason.trim(),
-          proposedDeadline: payload.proposedDeadline,
-        },
-        transaction,
-      });
+  task.previousStatus = previousState.status;
+  task.pauseReasonType = "NEGOTIATION";
+  task.pauseReasonCode = "DEADLINE_CHANGE";
+  task.pausedAt = new Date();
+  task.negotiationRequested = true;
+  task.proposedDeadline = payload.proposedDeadline;
 
-      break;
-    }
+  await logTaskActivity({
+    entity: task,
+    actionType: "NEGOTIATION_REQUESTED",
+    user,
+    previousState,
+    metadata: {
+      reason: payload.reason.trim(),
+      proposedDeadline: payload.proposedDeadline
+    },
+    transaction,
+  });
+
+  break;
+}
 
     /* =====================================================
        ❌ REJECT TASK
@@ -162,29 +168,68 @@ exports.applyActionEffects = async (
     /* =====================================================
        🚫 RAISE BLOCKER
     ===================================================== */
-    case "RAISE_BLOCKER": {
+  case "RAISE_BLOCKER": {
 
-      if (!payload?.reason?.trim())
-        throw new Error("Blocker reason required");
+  if (!payload?.reason?.trim())
+    throw new Error("Blocker reason required");
 
-      task.isAtRisk = true;
+  task.previousStatus = previousState.status;
+  task.pauseReasonType = "BLOCKER";
+  task.pauseReasonCode = payload.code || "GENERAL";
+  task.pausedAt = new Date();
+  task.isAtRisk = true;
+  task.blockReason = payload.reason.trim();
 
-      await logTaskActivity({
-        entity: task,
-        actionType: "BLOCKER_RAISED",
-        user,
-        previousState,
-        metadata: {
-          message: `raised blocker on ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
-          reason: payload.reason.trim(),
-          details: payload.details || null,
-        },
-        transaction,
-      });
+  await logTaskActivity({
+    entity: task,
+    actionType: "BLOCKER_RAISED",
+    user,
+    previousState,
+    metadata: {
+      reason: payload.reason.trim(),
+      details: payload.details || null,
+    },
+    transaction,
+  });
 
-      break;
-    }
+  break;
+}
+case "RESOLVE_BLOCKER": {
 
+  task.resumedAt = new Date();
+  task.pauseReasonType = null;
+  task.pauseReasonCode = null;
+  task.blockReason = null;
+  task.isAtRisk = false;
+
+  await logTaskActivity({
+    entity: task,
+    actionType: "BLOCKER_RESOLVED",
+    user,
+    previousState,
+    transaction,
+  });
+
+  break;
+}
+
+case "RESOLVE_NEGOTIATION": {
+
+  task.resumedAt = new Date();
+  task.pauseReasonType = null;
+  task.pauseReasonCode = null;
+  task.negotiationRequested = false;
+
+  await logTaskActivity({
+    entity: task,
+    actionType: "NEGOTIATION_RESOLVED",
+    user,
+    previousState,
+    transaction,
+  });
+
+  break;
+}
     /* =====================================================
        🔄 REOPEN TASK
     ===================================================== */

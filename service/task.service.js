@@ -516,8 +516,9 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     ========================== */
     case "SUBMIT_WORK": {
 
-      if (!payload?.workDescription)
+      if (!payload?.workDescription?.trim()) {
         throw new Error("Work description required");
+      }
 
       const lastSubmission = await TaskSubmission.findOne({
         where: { taskId: task.id },
@@ -532,13 +533,14 @@ exports.applyActionEffects = async (task, action, payload, user) => {
         taskId: task.id,
         submittedBy: user.id,
         versionNumber: nextVersion,
-        description: payload.workDescription,
+        description: payload.workDescription.trim(),
+        status: "PENDING",
       });
 
       if (payload.attachments?.length) {
         for (const file of payload.attachments) {
           await TaskAttachment.create({
-            taskId: task.id,               // 🔥 required
+            taskId: task.id,
             submissionId: submission.id,
             fileName: file.originalname,
             fileUrl: file.path,
@@ -555,11 +557,13 @@ exports.applyActionEffects = async (task, action, payload, user) => {
        🏁 PARENT: MARK AS DONE
     ========================== */
     case "MARK_AS_DONE": {
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `🏁 PARENT TASK MARKED AS DONE`,
+        message: "🏁 PARENT TASK MARKED AS DONE",
       });
+
       break;
     }
 
@@ -567,11 +571,13 @@ exports.applyActionEffects = async (task, action, payload, user) => {
        🔍 MOVE TO REVIEW
     ========================== */
     case "MOVE_TO_REVIEW": {
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `🔍 TASK MOVED TO REVIEW`,
+        message: "🔍 TASK MOVED TO REVIEW",
       });
+
       break;
     }
 
@@ -581,16 +587,21 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     case "APPROVE_WORK": {
 
       const latestSubmission = await TaskSubmission.findOne({
-        where: { taskId: task.id, status: "PENDING" },
+        where: {
+          taskId: task.id,
+          status: "PENDING",
+        },
         order: [["versionNumber", "DESC"]],
       });
 
-      if (!latestSubmission)
+      if (!latestSubmission) {
         throw new Error("No pending submission found");
+      }
 
       latestSubmission.status = "APPROVED";
       latestSubmission.reviewedBy = user.id;
       latestSubmission.reviewedAt = new Date();
+
       await latestSubmission.save();
 
       break;
@@ -602,17 +613,23 @@ exports.applyActionEffects = async (task, action, payload, user) => {
     case "REJECT_WORK": {
 
       const latestSubmission = await TaskSubmission.findOne({
-        where: { taskId: task.id, status: "PENDING" },
+        where: {
+          taskId: task.id,
+          status: "PENDING",
+        },
         order: [["versionNumber", "DESC"]],
       });
 
-      if (!latestSubmission)
+      if (!latestSubmission) {
         throw new Error("No pending submission found");
+      }
 
       latestSubmission.status = "REJECTED";
       latestSubmission.reviewedBy = user.id;
-      latestSubmission.reviewComment = payload?.reason || "Rework required";
+      latestSubmission.reviewComment =
+        payload?.reason?.trim() || "Rework required";
       latestSubmission.reviewedAt = new Date();
+
       await latestSubmission.save();
 
       break;
@@ -622,11 +639,13 @@ exports.applyActionEffects = async (task, action, payload, user) => {
        🔄 REOPEN TASK
     ========================== */
     case "REOPEN_TASK": {
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `🔄 TASK REOPENED FOR REWORK`,
+        message: "🔄 TASK REOPENED FOR REWORK",
       });
+
       break;
     }
 
@@ -634,12 +653,30 @@ exports.applyActionEffects = async (task, action, payload, user) => {
        🔴 BLOCKER
     ========================== */
     case "RAISE_BLOCKER": {
+
+      if (!payload?.reason?.trim()) {
+        throw new Error("Blocker reason required");
+      }
+
+      task.previousStatus = task.status;
+      task.pauseReasonType = "BLOCKER";
+      task.pauseReasonCode = payload.code || "GENERAL";
+      task.pausedAt = new Date();
+      task.resumedAt = null;
+
+      task.blockReason = payload.reason.trim();
+      task.isAtRisk = true;
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `🚫 BLOCKER RAISED\nReason: ${payload.reason}\nDetails: ${payload.details}`,
+        message:
+          `🚫 BLOCKER RAISED\n` +
+          `Reason: ${payload.reason.trim()}\n` +
+          `Code: ${payload.code || "GENERAL"}\n` +
+          `Details: ${payload.details || "N/A"}`,
       });
-      task.isAtRisk = true;
+
       break;
     }
 
@@ -647,25 +684,90 @@ exports.applyActionEffects = async (task, action, payload, user) => {
        🟠 NEGOTIATION
     ========================== */
     case "NEGOTIATE": {
+
+      if (!payload?.reason?.trim()) {
+        throw new Error("Negotiation reason required");
+      }
+
+      task.previousStatus = task.status;
+      task.pauseReasonType = "NEGOTIATION";
+      task.pauseReasonCode = payload.code || "DEADLINE_CHANGE";
+      task.pausedAt = new Date();
+      task.resumedAt = null;
+
+      task.negotiationRequested = true;
+      task.proposedDeadline = payload.proposedDeadline || null;
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `🤝 NEGOTIATION REQUEST\nReason: ${payload.reason}\nProposed Deadline: ${payload.suggestedDeadline}`,
+        message:
+          `🤝 NEGOTIATION REQUEST\n` +
+          `Reason: ${payload.reason.trim()}\n` +
+          `Code: ${payload.code || "DEADLINE_CHANGE"}\n` +
+          `Proposed Deadline: ${payload.proposedDeadline || "Not Provided"}`,
       });
+
       break;
     }
 
     /* ==========================
-       ❌ REJECT TASK (initial)
+       ✅ RESOLVE BLOCKER
     ========================== */
-    case "REJECT_TASK": {
+    case "RESOLVE_BLOCKER": {
+
+      task.pauseReasonType = null;
+      task.pauseReasonCode = null;
+      task.blockReason = null;
+      task.resumedAt = new Date();
+      task.isAtRisk = false;
+      task.previousStatus = null;
+
       await TaskComment.create({
         taskId: task.id,
         userId: user.id,
-        message: `❌ TASK REJECTED\nReason: ${payload.reason}`,
+        message: "✅ BLOCKER RESOLVED",
       });
+
       break;
     }
+
+    /* ==========================
+       🤝 RESOLVE NEGOTIATION
+    ========================== */
+    case "RESOLVE_NEGOTIATION": {
+
+      task.pauseReasonType = null;
+      task.pauseReasonCode = null;
+      task.resumedAt = new Date();
+      task.negotiationRequested = false;
+      task.previousStatus = null;
+
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: "🤝 NEGOTIATION RESOLVED",
+      });
+
+      break;
+    }
+
+    /* ==========================
+       ❌ REJECT TASK (INITIAL)
+    ========================== */
+    case "REJECT_TASK": {
+
+      await TaskComment.create({
+        taskId: task.id,
+        userId: user.id,
+        message: `❌ TASK REJECTED\nReason: ${payload?.reason || "No reason provided"}`,
+      });
+
+      break;
+    }
+
+    default:
+      break;
   }
 };
 
