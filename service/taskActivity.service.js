@@ -14,7 +14,6 @@ const formatActivities = async (activities, token) => {
     return [];
   }
 
-  // 🔹 Resolve UUID → Name using YOUR resolver
   const enriched = await resolveUserNames(
     activities,
     ["performedBy"],
@@ -24,19 +23,57 @@ const formatActivities = async (activities, token) => {
   return enriched.map((activity) => {
     const metadata = activity.metadata || {};
 
+    let message = metadata.message || null;
+
+    /* ==========================================
+       AUTO FRIENDLY MESSAGES
+    ========================================== */
+    if (!message) {
+      switch (activity.actionType) {
+
+        case "BLOCKER_RAISED":
+          message =
+            `Raised blocker (${metadata.code || "GENERAL"})`;
+          break;
+
+        case "BLOCKER_RESOLVED":
+          message = "Resolved blocker";
+          break;
+
+        case "NEGOTIATION_REQUESTED":
+          message = "Requested negotiation";
+          break;
+
+        case "NEGOTIATION_RESOLVED":
+          message = "Resolved negotiation";
+          break;
+
+        case "TASK_EDITED":
+          message = "Updated task details";
+          break;
+
+        default:
+          message = activity.actionType
+            .replace(/_/g, " ")
+            .toLowerCase();
+      }
+    }
+
     return {
       id: activity.id,
       actionType: activity.actionType,
 
-      // Now replaced with actual name
-      performedBy: activity.performedBy || "Unknown User",
+      performedBy:
+        activity.performedBy || "Unknown User",
 
-      // Always prefer stored message
-      message: metadata.message || null,
+      message,
 
       entityType: metadata.entityType || null,
       entityTitle: metadata.entityTitle || null,
       changedFields: metadata.changedFields || [],
+
+      pauseReasonType:
+        metadata.pauseReasonType || null,
 
       timeAgo: dayjs(activity.createdAt).fromNow(),
       createdAt: activity.createdAt,

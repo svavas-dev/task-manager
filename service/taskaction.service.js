@@ -56,22 +56,63 @@ const syncParentFromSubtasks = async (parentId, transaction) => {
 
   if (!subtasks.length) return;
 
-  const statuses = subtasks.map(t => t.status);
+  const statuses = subtasks.map(t => String(t.status).toUpperCase());
 
+  /* ==========================================
+     PROGRESS = AVG OF CHILDREN
+  ========================================== */
   parent.progress = Math.round(
-    subtasks.reduce((s, t) => s + (t.progress || 0), 0) / subtasks.length
+    subtasks.reduce(
+      (sum, task) => sum + (task.progress || 0),
+      0
+    ) / subtasks.length
   );
 
-  if (statuses.every(s => s === "COMPLETED"))
-    parent.status = "COMPLETED";
-  else if (statuses.includes("BLOCKED"))
-    parent.status = "BLOCKED";
-  else if (statuses.includes("IN_PROGRESS"))
-    parent.status = "IN_PROGRESS";
-  else if (statuses.includes("ASSIGNED"))
-    parent.status = "ASSIGNED";
+  /* ==========================================
+     STATUS PRIORITY LOGIC
+  ========================================== */
 
-  parent.isAtRisk = subtasks.some(t => t.isAtRisk);
+  // All done
+  if (statuses.every(s => s === "COMPLETED")) {
+    parent.status = "COMPLETED";
+  }
+
+  // Any active execution
+  else if (
+    statuses.includes("IN_PROGRESS") ||
+    statuses.includes("UNDER_REVIEW") ||
+    statuses.includes("SUBMITTED")
+  ) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // Any paused child = parent still active but risky
+  else if (
+    statuses.includes("BLOCKED") ||
+    statuses.includes("NEGOTIATION")
+  ) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // Accepted but not started
+  else if (statuses.includes("ACCEPTED")) {
+    parent.status = "ACCEPTED";
+  }
+
+  // Default pending
+  else {
+    parent.status = "ASSIGNED";
+  }
+
+  /* ==========================================
+     RISK LOGIC
+  ========================================== */
+  parent.isAtRisk = subtasks.some(task =>
+    task.isAtRisk === true ||
+    ["BLOCKED", "NEGOTIATION", "MISSED"].includes(
+      String(task.status).toUpperCase()
+    )
+  );
 
   await parent.save({ transaction });
 };
@@ -123,71 +164,107 @@ exports.performTaskAction = async (
   req
 ) => {
   /* ======================================================
-     1️⃣ READ + VALIDATION (NO TRANSACTION)
-     ====================================================== */
+     1️⃣ READ + VALIDATION
+  ====================================================== */
 
   const task = await Task.findByPk(taskId);
-  if (!task) throw new Error("Task not found");
+
+  if (!task) {
+    throw new Error("Task not found");
+  }
 
   // Hierarchy guards
-  if (task.level === 0 && action === "SUBMIT_WORK")
+  if (task.level === 0 && action === "SUBMIT_WORK") {
     throw new Error("Parent tasks cannot submit work directly");
+  }
 
-  if (task.level === 1 && action === "MARK_AS_DONE")
+  if (task.level === 1 && action === "MARK_AS_DONE") {
     throw new Error("Only parent tasks can be marked as done");
+  }
 
   // Authorization
-const role = await getRoleSafe(task.projectId, user.id, token);
-  if (!role) throw new Error("User not part of project");
+  const role = await getRoleSafe(task.projectId, user.id, token);
 
-const isAssignee = task.assigneeIds?.includes(user.id);
+  if (!role) {
+    throw new Error("User not part of project");
+  }
 
-if (role !== "LEADER" && !isAssignee) {
-  throw new Error("You are not assigned to this task");
-}
-  // MARK_AS_DONE validation
+  const isAssignee = task.assigneeIds
+    ?.map(String)
+    .includes(String(user.id));
+
+  if (role !== "LEADER" && !isAssignee) {
+    throw new Error("You are not assigned to this task");
+  }
+
+  /* ======================================================
+     MARK_AS_DONE validation
+  ====================================================== */
   if (action === "MARK_AS_DONE") {
     const subtasks = await Task.findAll({
       where: { parentTaskId: task.id },
     });
 
-    if (!subtasks.length)
+    if (!subtasks.length) {
       throw new Error("Parent task has no subtasks");
+    }
 
     const incomplete = subtasks.filter(
       (st) => normalizeStatus(st.status) !== "SUBMITTED"
     );
 
-    if (incomplete.length)
+    if (incomplete.length) {
       throw new Error(
         "All subtasks must be submitted before marking parent as done"
       );
+    }
   }
 
+  /* ======================================================
+     DETERMINE NEXT STATUS
+  ====================================================== */
+
   const currentStatus = task.status;
-  const nextStatus = getNextStatus(currentStatus, action, role);
+
+  let nextStatus = getNextStatus(currentStatus, action, role);
+
+  // 🔥 Resume actions return to stored previous state
+  if (
+    action === "RESOLVE_BLOCKER" ||
+    action === "RESOLVE_NEGOTIATION" ||
+    nextStatus === "__PREVIOUS__"
+  ) {
+    nextStatus = task.previousStatus || "ASSIGNED";
+  }
 
   /* ======================================================
-     2️⃣ ATOMIC WRITE TRANSACTION (SHORT + SAFE)
-     ====================================================== */
+     2️⃣ TRANSACTION
+  ====================================================== */
 
   const updatedTask = await sequelize.transaction(async (t) => {
 
-    // Re-fetch inside transaction (no hard lock)
     const dbTask = await Task.findByPk(taskId, {
       transaction: t,
+      lock: t.LOCK.UPDATE,
     });
 
-    if (!dbTask) throw new Error("Task disappeared");
-
-    // 🛑 Idempotency guard (prevents duplicate approval)
-    if (normalizeStatus(dbTask.status) === normalizeStatus(nextStatus)) {
-      return dbTask;
+    if (!dbTask) {
+      throw new Error("Task disappeared");
     }
 
     const previousState = dbTask.toJSON();
 
-    // Apply business effects
+    // Idempotency guard
+    if (
+      normalizeStatus(dbTask.status) ===
+      normalizeStatus(nextStatus)
+    ) {
+      return dbTask;
+    }
+
+    /* ==========================================
+       APPLY SIDE EFFECTS
+    ========================================== */
     await applyActionEffects(
       dbTask,
       action,
@@ -197,49 +274,64 @@ if (role !== "LEADER" && !isAssignee) {
       t
     );
 
-    // Core status update
+    /* ==========================================
+       MAIN STATUS UPDATE
+    ========================================== */
     dbTask.status = nextStatus;
     dbTask.lastUpdatedBy = user.id;
     dbTask.lastAction = action;
 
     await dbTask.save({ transaction: t });
 
-    // Save version snapshot
-await saveTaskVersion(
-  dbTask,
-  user.id,
-  `${action}: ${currentStatus} → ${nextStatus}`,
-  t
-);
+    /* ==========================================
+       VERSION SNAPSHOT
+    ========================================== */
+    await saveTaskVersion(
+      dbTask,
+      user.id,
+      `${action}: ${currentStatus} → ${nextStatus}`,
+      t
+    );
 
+    /* ==========================================
+       AUDIT LOG
+    ========================================== */
+    await logTaskActivity({
+      entity: dbTask,
+      actionType: action,
+      user,
+      previousState,
+      metadata: {
+        entityType:
+          dbTask.level === 0 ? "TASK" : "SUBTASK",
+      },
+      transaction: t,
+    });
 
-    // Audit log
- await logTaskActivity({
-  entity: dbTask,   // ✅ CORRECT KEY
-  actionType: action,
-  user,
-  previousState,
-  metadata: {
-    entityType: dbTask.level === 0 ? "TASK" : "SUBTASK",
-  },
-  transaction: t,
-});
     return dbTask;
   });
 
   /* ======================================================
-     3️⃣ POST-COMMIT OPERATIONS (OUTSIDE TX)
-     ====================================================== */
+     3️⃣ POST COMMIT OPERATIONS
+  ====================================================== */
 
   try {
-    // Downward propagation
+
+    /* ------------------------------------------
+       DOWNWARD PROPAGATION
+    ------------------------------------------ */
     if (updatedTask.level === 0) {
+
       const subtasks = await Task.findAll({
         where: { parentTaskId: updatedTask.id },
       });
 
       for (const subtask of subtasks) {
-        if (action === "ACCEPT_TASK" && subtask.status === "ASSIGNED") {
+
+        if (
+          action === "ACCEPT_TASK" &&
+          subtask.status === "ASSIGNED"
+        ) {
           subtask.status = "ACCEPTED";
         }
 
@@ -254,14 +346,24 @@ await saveTaskVersion(
       }
     }
 
-    // Auto subtask creation
-    if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
+    /* ------------------------------------------
+       AUTO CREATE SUBTASKS FROM OUTCOMES
+    ------------------------------------------ */
+    if (
+      action === "ACCEPT_TASK" &&
+      updatedTask.level === 0
+    ) {
+
       const outcomes = Array.isArray(updatedTask.expectedOutcome)
-        ? updatedTask.expectedOutcome.flat(Infinity).filter(Boolean)
+        ? updatedTask.expectedOutcome
+            .flat(Infinity)
+            .filter(Boolean)
         : [];
 
       for (let i = 0; i < outcomes.length; i++) {
+
         const title = String(outcomes[i]).trim();
+
         if (!title) continue;
 
         const exists = await Task.findOne({
@@ -279,8 +381,10 @@ await saveTaskVersion(
           creatorId: user.id,
           assigneeIds: [user.id],
           title,
-          description: `Derived from parent task: ${updatedTask.title}`,
-          priority: updatedTask.priority || "MEDIUM",
+          description:
+            `Derived from parent task: ${updatedTask.title}`,
+          priority:
+            updatedTask.priority || "MEDIUM",
           parentTaskId: updatedTask.id,
           level: 1,
           derivedFromOutcomeIndex: i,
@@ -293,14 +397,20 @@ await saveTaskVersion(
       }
     }
 
-    // Upward sync
+    /* ------------------------------------------
+       UPWARD PARENT SYNC
+    ------------------------------------------ */
     if (updatedTask.parentTaskId) {
-      await syncParentFromSubtasks(updatedTask.parentTaskId);
+      await syncParentFromSubtasks(
+        updatedTask.parentTaskId
+      );
     }
 
   } catch (postCommitError) {
-    console.error("Post-commit operation failed:", postCommitError);
-    // Do NOT throw — task update already committed
+    console.error(
+      "Post-commit operation failed:",
+      postCommitError
+    );
   }
 
   return updatedTask;
@@ -332,76 +442,140 @@ exports.editTask = async (taskId, updates, user, token) => {
 
     const task = await Task.findByPk(taskId, {
       transaction: t,
-      lock: t.LOCK.UPDATE
+      lock: t.LOCK.UPDATE,
     });
 
-    if (!task) throw new Error("Task not found");
+    if (!task) {
+      throw new Error("Task not found");
+    }
 
-    const role = await pisService.getUserRoleInProject(
+    /* ==========================================
+       ROLE VALIDATION
+    ========================================== */
+    const roleData = await pisService.getUserRoleInProject(
       task.projectId,
- 
       token
     );
 
-    if (role !== "LEADER")
-      throw new Error("Only team leaders can edit tasks");
+    const role = String(
+      roleData?.projectRole || roleData
+    ).toUpperCase();
 
-    if (TERMINAL_STATUSES.includes(task.status))
-      throw new Error(`Cannot edit task in ${task.status} state`);
+    if (role !== "LEADER") {
+      throw new Error("Only team leaders can edit tasks");
+    }
+
+    /* ==========================================
+       STATUS VALIDATION
+    ========================================== */
+    if (TERMINAL_STATUSES.includes(task.status)) {
+      throw new Error(
+        `Cannot edit task in ${task.status} state`
+      );
+    }
 
     const previousState = task.toJSON();
-    const oldStatus = task.status;   // ✅ Track old status
+
+    const oldStatus = task.status;
     const oldProgress = task.progress;
     const oldRisk = task.isAtRisk;
 
     const changedFields = {};
 
+    /* ==========================================
+       APPLY FIELD CHANGES
+    ========================================== */
     for (const field of Object.keys(updates)) {
 
-      if (!FIELD_RULES[field])
+      if (!FIELD_RULES[field]) {
         throw new Error(`${field} is not editable`);
+      }
 
-      if (!FIELD_RULES[field].includes(task.status))
-        throw new Error(`${field} cannot be edited in ${task.status} state`);
+      if (!FIELD_RULES[field].includes(task.status)) {
+        throw new Error(
+          `${field} cannot be edited in ${task.status} state`
+        );
+      }
 
-      if (field === "expectedOutcome" && task.level !== 0)
-        throw new Error("Only parent tasks can modify expected outcomes");
+      if (
+        field === "expectedOutcome" &&
+        task.level !== 0
+      ) {
+        throw new Error(
+          "Only parent tasks can modify expected outcomes"
+        );
+      }
 
       const oldValue = task[field];
       const newValue = updates[field];
 
-      if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
+      if (
+        JSON.stringify(oldValue) !==
+        JSON.stringify(newValue)
+      ) {
         task[field] = newValue;
+
         changedFields[field] = {
           from: oldValue,
-          to: newValue
+          to: newValue,
         };
       }
     }
 
-    if (Object.keys(changedFields).length === 0)
+    if (
+      Object.keys(changedFields).length === 0
+    ) {
       throw new Error("No valid changes detected");
+    }
 
     task.lastUpdatedBy = user.id;
     task.lastAction = "TASK_EDITED";
 
-    // 🔁 Auto resolve negotiation
+    /* ==========================================
+       AUTO RESOLVE PAUSED STATES
+    ========================================== */
+
+    // If editing while in negotiation,
+    // assume leader accepted changes.
     if (task.status === "NEGOTIATION") {
-      task.status = getNextStatus(
-        "NEGOTIATION",
-        "RESOLVE_NEGOTIATION",
-        "LEADER"
-      );
+
+      task.status =
+        task.previousStatus || "ASSIGNED";
+
+      task.previousStatus = null;
+      task.pauseReasonType = null;
+      task.pauseReasonCode = null;
+      task.pausedAt = null;
+      task.resumedAt = new Date();
+
+      task.negotiationRequested = false;
     }
 
-    // 🔁 If task was blocked, re-assign it
+    // If editing while blocked,
+    // assume blocker handled.
     else if (task.status === "BLOCKED") {
-      task.status = "ASSIGNED";
+
+      task.status =
+        task.previousStatus || "ASSIGNED";
+
+      task.previousStatus = null;
+      task.pauseReasonType = null;
+      task.pauseReasonCode = null;
+      task.pausedAt = null;
+      task.resumedAt = new Date();
+
+      task.blockReason = null;
+      task.isAtRisk = false;
     }
 
+    /* ==========================================
+       SAVE TASK
+    ========================================== */
     await task.save({ transaction: t });
 
-    // ✅ SAVE VERSION ONLY IF IMPORTANT STATE CHANGED
+    /* ==========================================
+       SAVE VERSION SNAPSHOT
+    ========================================== */
     if (
       oldStatus !== task.status ||
       oldProgress !== task.progress ||
@@ -415,13 +589,18 @@ exports.editTask = async (taskId, updates, user, token) => {
       );
     }
 
+    /* ==========================================
+       AUDIT LOG
+    ========================================== */
     await logTaskActivity({
-      task,
+      entity: task,
       actionType: "TASK_EDITED",
       user,
       previousState,
-      metadata: { changedFields },
-      transaction: t
+      metadata: {
+        changedFields,
+      },
+      transaction: t,
     });
 
     return task;
