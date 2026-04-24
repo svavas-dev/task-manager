@@ -209,13 +209,13 @@ case "RAISE_BLOCKER": {
   ===================================================== */
   if (type === "DEPENDENCY_TASK") {
 
-    const dependencyId = Number(payload.blockedByTaskId);
+   const dependencyId = String(payload.blockedByTaskId || "").trim();
 
-    if (!dependencyId) {
-      throw new Error("Dependent task is required");
-    }
+if (!dependencyId) {
+  throw new Error("Dependent task is required");
+}
 
-    if (dependencyId === Number(task.id)) {
+    if (dependencyId === String(task.id)){
       throw new Error("Task cannot depend on itself");
     }
 
@@ -228,7 +228,7 @@ case "RAISE_BLOCKER": {
       throw new Error("Dependent task not found");
     }
 
-    if (Number(dependencyTask.projectId) !== Number(task.projectId)) {
+   if (String(dependencyTask.projectId) !== String(task.projectId)) {
       throw new Error("Dependency task must belong to same project");
     }
 
