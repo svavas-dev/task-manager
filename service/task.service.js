@@ -832,12 +832,24 @@ exports.getTaskDropdown = async (
   search = ""
 ) => {
   try {
+    console.log("========== TASK DROPDOWN START ==========");
+    console.log("projectId:", projectId);
+    console.log("currentTaskId:", currentTaskId);
+    console.log("search:", search);
+    console.log("userId:", user?.id);
+
     if (!user?.id) {
       throw new Error("User missing");
     }
 
-    // Validate membership in project
-    const role = await getRoleSafe(projectId, user.id, token);
+    // validate membership
+    const role = await getRoleSafe(
+      projectId,
+      user.id,
+      token
+    );
+
+    console.log("resolvedRole:", role);
 
     if (!role) {
       throw new Error("User not part of project");
@@ -845,13 +857,6 @@ exports.getTaskDropdown = async (
 
     const where = {
       projectId,
-
-      // exclude current task
-      id: {
-        [Op.ne]: currentTaskId
-      },
-
-      // exclude unusable states
       status: {
         [Op.notIn]: [
           "COMPLETED",
@@ -862,12 +867,22 @@ exports.getTaskDropdown = async (
       }
     };
 
+    // exclude current task only if present
+    if (currentTaskId) {
+      where.id = {
+        [Op.ne]: Number(currentTaskId)
+      };
+    }
+
     // optional search
     if (search?.trim()) {
       where.title = {
         [Op.like]: `%${search.trim()}%`
       };
     }
+
+    console.log("finalWhereClause:");
+    console.dir(where, { depth: null });
 
     const tasks = await Task.findAll({
       where,
@@ -878,11 +893,27 @@ exports.getTaskDropdown = async (
         "priority",
         "deadline"
       ],
-      order: [
-        ["title", "ASC"]
-      ],
+      order: [["title", "ASC"]],
       raw: true
     });
+
+    console.log("tasksFound:", tasks.length);
+
+    if (tasks.length) {
+      console.log("sampleTasks:");
+      console.table(
+        tasks.map(t => ({
+          id: t.id,
+          title: t.title,
+          status: t.status,
+          priority: t.priority
+        }))
+      );
+    } else {
+      console.log("No tasks matched filters.");
+    }
+
+    console.log("=========== TASK DROPDOWN END ===========");
 
     return tasks.map(task => ({
       id: task.id,
@@ -897,6 +928,8 @@ exports.getTaskDropdown = async (
       "GET TASK DROPDOWN SERVICE ERROR:",
       err.message
     );
+    console.error(err);
+
     throw err;
   }
 };
