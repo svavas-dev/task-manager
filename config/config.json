@@ -12,6 +12,25 @@
     "database": "database_test",
     "host": "127.0.0.1",
     "dialect": "mysql"
+  },
+
+ "production": {
+  "username": "root",
+  "password": "uTLmyfuBFeUawSCHnzHEoKdsxtNCnytz",
+  "database": "railway",
+  "host": "yamabiko.proxy.rlwy.net",
+  "port": 50190,
+  "dialect": "mysql",
+  "dialectOptions": {
+    "ssl": {
+      "rejectUnauthorized": false
+    },
+    "connectTimeout": 60000
+  },
+  "pool": {
+    "max": 5,
+    "min": 0,
+    "idle": 10000
   }
- 
+}
 }
