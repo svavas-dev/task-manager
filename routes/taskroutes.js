@@ -85,4 +85,10 @@ router.get(
   projectProgressController.getProjectProgress
 );
 
+// TASK DROPDOWN (for blocker dependency modal)
+router.get(
+  "/project/:projectId/dropdown",
+  authMiddleware,
+  taskController.getTaskDropdown
+);
  module.exports = router;

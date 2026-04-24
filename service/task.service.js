@@ -1,5 +1,6 @@
 const taskRepo = require("../repository/task.repo");
 const pisService = require("./external/pis.service");
+const { op } = require("sequelize");
 
 /* =====================================================
    SAFE ROLE FETCH WRAPPER
@@ -814,4 +815,88 @@ exports.getUpcomingMilestones = async () => {
       status,
     };
   });
+};
+
+/* =====================================================
+   TASK DROPDOWN FOR DEPENDENCY PICKER
+   Returns lightweight task list for dropdowns
+===================================================== */
+
+
+
+exports.getTaskDropdown = async (
+  projectId,
+  currentTaskId,
+  user,
+  token,
+  search = ""
+) => {
+  try {
+    if (!user?.id) {
+      throw new Error("User missing");
+    }
+
+    // Validate membership in project
+    const role = await getRoleSafe(projectId, user.id, token);
+
+    if (!role) {
+      throw new Error("User not part of project");
+    }
+
+    const where = {
+      projectId,
+
+      // exclude current task
+      id: {
+        [Op.ne]: currentTaskId
+      },
+
+      // exclude unusable states
+      status: {
+        [Op.notIn]: [
+          "COMPLETED",
+          "FAILED",
+          "MISSED",
+          "BLOCKED"
+        ]
+      }
+    };
+
+    // optional search
+    if (search?.trim()) {
+      where.title = {
+        [Op.like]: `%${search.trim()}%`
+      };
+    }
+
+    const tasks = await Task.findAll({
+      where,
+      attributes: [
+        "id",
+        "title",
+        "status",
+        "priority",
+        "deadline"
+      ],
+      order: [
+        ["title", "ASC"]
+      ],
+      raw: true
+    });
+
+    return tasks.map(task => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      priority: task.priority,
+      deadline: task.deadline
+    }));
+
+  } catch (err) {
+    console.error(
+      "GET TASK DROPDOWN SERVICE ERROR:",
+      err.message
+    );
+    throw err;
+  }
 };

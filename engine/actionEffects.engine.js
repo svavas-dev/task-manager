@@ -168,17 +168,144 @@ exports.applyActionEffects = async (
     /* =====================================================
        🚫 RAISE BLOCKER
     ===================================================== */
-  case "RAISE_BLOCKER": {
+case "RAISE_BLOCKER": {
 
-  if (!payload?.reason?.trim())
-    throw new Error("Blocker reason required");
+  const type = String(payload?.blockerType || "").trim();
+
+  const allowed = [
+    "DEPENDENCY_TASK",
+    "REQUIREMENTS_MISSING",
+    "EXTERNAL_DEPENDENCY",
+    "OTHER"
+  ];
+
+  if (!allowed.includes(type)) {
+    throw new Error("Invalid blocker type");
+  }
+
+  // prevent duplicate block request
+  if (String(task.status).toUpperCase() === "BLOCKED") {
+    throw new Error("Task is already blocked");
+  }
 
   task.previousStatus = previousState.status;
   task.pauseReasonType = "BLOCKER";
-  task.pauseReasonCode = payload.code || "GENERAL";
+  task.pauseReasonCode = type;
   task.pausedAt = new Date();
+  task.resumedAt = null;
   task.isAtRisk = true;
-  task.blockReason = payload.reason.trim();
+
+  task.blockerType = type;
+
+  // reset all blocker fields first
+  task.blockedByTaskId = null;
+  task.missingRequirements = null;
+  task.externalDependencyName = null;
+  task.externalDependencyEta = null;
+  task.blockReason = null;
+
+  /* =====================================================
+     1. INTERNAL DEPENDENCY
+  ===================================================== */
+  if (type === "DEPENDENCY_TASK") {
+
+    const dependencyId = Number(payload.blockedByTaskId);
+
+    if (!dependencyId) {
+      throw new Error("Dependent task is required");
+    }
+
+    if (dependencyId === Number(task.id)) {
+      throw new Error("Task cannot depend on itself");
+    }
+
+    const dependencyTask = await Task.findByPk(
+      dependencyId,
+      { transaction }
+    );
+
+    if (!dependencyTask) {
+      throw new Error("Dependent task not found");
+    }
+
+    if (Number(dependencyTask.projectId) !== Number(task.projectId)) {
+      throw new Error("Dependency task must belong to same project");
+    }
+
+    if (
+      ["COMPLETED", "FAILED", "MISSED"]
+        .includes(String(dependencyTask.status).toUpperCase())
+    ) {
+      throw new Error("Cannot block on closed task");
+    }
+
+    task.blockedByTaskId = dependencyId;
+    task.blockReason =
+      payload.reason?.trim() ||
+      `Blocked by task #${dependencyId}`;
+  }
+
+  /* =====================================================
+     2. REQUIREMENTS MISSING
+  ===================================================== */
+  else if (type === "REQUIREMENTS_MISSING") {
+
+    if (!Array.isArray(payload.missingRequirements)) {
+      throw new Error("Requirements must be a list");
+    }
+
+    const cleanedRequirements =
+      payload.missingRequirements
+        .map(item => String(item).trim())
+        .filter(Boolean);
+
+    if (!cleanedRequirements.length) {
+      throw new Error("At least one requirement is required");
+    }
+
+    task.missingRequirements = cleanedRequirements;
+
+    task.blockReason =
+      payload.reason?.trim() ||
+      "Required resources/information missing";
+  }
+
+  /* =====================================================
+     3. EXTERNAL DEPENDENCY
+  ===================================================== */
+  else if (type === "EXTERNAL_DEPENDENCY") {
+
+    const dependencyName =
+      String(payload.externalDependencyName || "").trim();
+
+    if (!dependencyName) {
+      throw new Error("External dependency name required");
+    }
+
+    task.externalDependencyName = dependencyName;
+
+    task.externalDependencyEta =
+      payload.externalDependencyEta || null;
+
+    task.blockReason =
+      payload.reason?.trim() ||
+      `Waiting on ${dependencyName}`;
+  }
+
+  /* =====================================================
+     4. OTHER
+  ===================================================== */
+  else if (type === "OTHER") {
+
+    const reason =
+      String(payload.reason || "").trim();
+
+    if (!reason) {
+      throw new Error("Reason is required");
+    }
+
+    task.blockReason = reason;
+  }
 
   await logTaskActivity({
     entity: task,
@@ -186,8 +313,12 @@ exports.applyActionEffects = async (
     user,
     previousState,
     metadata: {
-      reason: payload.reason.trim(),
-      details: payload.details || null,
+      blockerType: type,
+      blockedByTaskId: task.blockedByTaskId,
+      missingRequirements: task.missingRequirements,
+      externalDependencyName: task.externalDependencyName,
+      externalDependencyEta: task.externalDependencyEta,
+      blockReason: task.blockReason
     },
     transaction,
   });
@@ -196,17 +327,38 @@ exports.applyActionEffects = async (
 }
 case "RESOLVE_BLOCKER": {
 
+  // must only resolve blocked tasks
+  if (String(task.status).toUpperCase() !== "BLOCKED") {
+    throw new Error("Only blocked tasks can be resolved");
+  }
+
   task.resumedAt = new Date();
+
+  // clear pause state
   task.pauseReasonType = null;
   task.pauseReasonCode = null;
-  task.blockReason = null;
+
+  // keep previousStatus optional until status transition finishes
+  // performTaskAction will move task back to previousStatus
+
   task.isAtRisk = false;
+
+  // clear blocker data
+  task.blockerType = null;
+  task.blockedByTaskId = null;
+  task.missingRequirements = null;
+  task.externalDependencyName = null;
+  task.externalDependencyEta = null;
+  task.blockReason = null;
 
   await logTaskActivity({
     entity: task,
     actionType: "BLOCKER_RESOLVED",
     user,
     previousState,
+    metadata: {
+      resumedTo: task.previousStatus || "ASSIGNED"
+    },
     transaction,
   });
 
