@@ -117,6 +117,24 @@ completedAt: {
   allowNull: true,
 },
 
+
+blockerType: {
+  type: DataTypes.STRING,
+  allowNull: true,
+  validate: {
+    isIn: [[
+      "DEPENDENCY_TASK",
+      "REQUIREMENTS_MISSING",
+      "EXTERNAL_DEPENDENCY",
+      "OTHER"
+    ]]
+  }
+},
+blockedByTaskId: DataTypes.INTEGER,
+missingRequirements: DataTypes.JSON,
+externalDependencyName: DataTypes.STRING,
+externalDependencyEta: DataTypes.DATE,
+blockReason: DataTypes.TEXT,
 },
  {
   tableName: "tasks",
