@@ -480,3 +480,42 @@ exports.getTaskVersions = async (req, res) => {
     });
   }
 };
+
+/* =====================================================
+   GET TASK DROPDOWN OPTIONS
+   For dependency blocker modal
+===================================================== */
+exports.getTaskDropdown = async (req, res) => {
+  try {
+    const { projectId } = req.params;
+    const { taskId, search } = req.query;
+
+    const tasks = await taskService.getTaskDropdown(
+      projectId,
+      taskId,
+      req.user,
+      req.token,
+      search
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: tasks
+    });
+
+  } catch (err) {
+    console.error(
+      "GET TASK DROPDOWN CONTROLLER ERROR:",
+      err.message
+    );
+
+    return res.status(
+      err.statusCode || 500
+    ).json({
+      success: false,
+      message:
+        err.message ||
+        "Failed to fetch task dropdown"
+    });
+  }
+};
