@@ -48,23 +48,24 @@ const Task = sequelize.define("Task", {
     allowNull: false,
   },
 
-  status: {
-    type: DataTypes.ENUM(
-      "ASSIGNED",
-      "ACCEPTED",
-      "IN_PROGRESS",
-      "UNDER_REVIEW",
-      "MARK_AS_DONE",
-      "READY_FOR_REVIEW",
-      "SUBMITTED",
-      "BLOCKED",
-      "NEGOTIATION",
-      "COMPLETED",
-      "MISSED",
-      "FAILED"
-    ),
-    defaultValue: "ASSIGNED",
-  },
+ status: {
+  type: DataTypes.ENUM(
+    "ASSIGNED",
+    "ACCEPTED",
+    "IN_PROGRESS",
+    "UNDER_REVIEW",
+    "MARK_AS_DONE",
+    "READY_FOR_REVIEW",
+    "SUBMITTED",
+    "BLOCKER_PENDING_APPROVAL",
+    "BLOCKED",
+    "NEGOTIATION",
+    "COMPLETED",
+    "MISSED",
+    "FAILED"
+  ),
+  defaultValue: "ASSIGNED",
+},
 
   parentTaskId: {
     type: DataTypes.UUID,
@@ -130,7 +131,10 @@ blockerType: {
     ]]
   }
 },
-blockedByTaskId: DataTypes.INTEGER,
+blockedByTaskId: {
+  type: DataTypes.UUID,
+  allowNull: true,
+},
 missingRequirements: DataTypes.JSON,
 externalDependencyName: DataTypes.STRING,
 externalDependencyEta: DataTypes.DATE,

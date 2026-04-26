@@ -519,3 +519,80 @@ exports.getTaskDropdown = async (req, res) => {
     });
   }
 };
+
+/* =====================================================
+   controller/task.controller.js (ADD THESE 3 BLOCKS)
+===================================================== */
+
+/* =====================================================
+   GET PENDING BLOCKERS
+===================================================== */
+exports.getPendingBlockers = async (req, res) => {
+  try {
+    const data = await taskService.getPendingBlockers(
+      req.params.projectId,
+      req.user,
+      req.token
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+
+/* =====================================================
+   GET ACTIVE BLOCKED TASKS
+===================================================== */
+exports.getActiveBlockedTasks = async (req, res) => {
+  try {
+    const data = await taskService.getActiveBlockedTasks(
+      req.params.projectId,
+      req.user,
+      req.token
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+
+/* =====================================================
+   BLOCKER SUMMARY
+===================================================== */
+exports.getBlockerSummary = async (req, res) => {
+  try {
+    const data = await taskService.getBlockerSummary(
+      req.params.projectId,
+      req.user,
+      req.token
+    );
+
+    return res.status(200).json({
+      success: true,
+      data,
+    });
+
+  } catch (err) {
+    return res.status(400).json({
+      success: false,
+      message: err.message,
+    });
+  }
+};
+

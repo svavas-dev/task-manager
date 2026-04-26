@@ -933,3 +933,181 @@ exports.getTaskDropdown = async (
     throw err;
   }
 };
+
+
+/* =====================================================
+   GET PENDING BLOCKERS
+===================================================== */
+exports.getPendingBlockers = async (
+  projectId,
+  user,
+  token
+) => {
+
+  const role = await getRoleSafe(
+    projectId,
+    user.id,
+    token
+  );
+
+  if (role !== "LEADER") {
+    throw new Error(
+      "Only leaders can access blocker queue"
+    );
+  }
+
+  const tasks = await Task.findAll({
+    where: {
+      projectId,
+      status: "BLOCKER_PENDING_APPROVAL",
+    },
+    order: [["updatedAt", "DESC"]],
+    raw: true,
+  });
+
+  return tasks.map(task => ({
+    id: task.id,
+    title: task.title,
+    blockerType: task.blockerType,
+    blockReason: task.blockReason,
+    blockedByTaskId: task.blockedByTaskId,
+    requestedAt: task.updatedAt,
+    assigneeIds: task.assigneeIds,
+    priority: task.priority,
+    deadline: task.deadline,
+  }));
+};
+
+
+/* =====================================================
+   GET ACTIVE BLOCKED TASKS
+===================================================== */
+exports.getActiveBlockedTasks = async (
+  projectId,
+  user,
+  token
+) => {
+
+  const role = await getRoleSafe(
+    projectId,
+    user.id,
+    token
+  );
+
+  if (role !== "LEADER") {
+    throw new Error(
+      "Only leaders can access blocked tasks"
+    );
+  }
+
+  const tasks = await Task.findAll({
+    where: {
+      projectId,
+      status: "BLOCKED",
+    },
+    order: [["updatedAt", "DESC"]],
+    raw: true,
+  });
+
+  return tasks.map(task => ({
+    id: task.id,
+    title: task.title,
+    blockerType: task.blockerType,
+    blockReason: task.blockReason,
+    blockedByTaskId: task.blockedByTaskId,
+    externalDependencyName:
+      task.externalDependencyName,
+    externalDependencyEta:
+      task.externalDependencyEta,
+    blockedSince: task.updatedAt,
+    priority: task.priority,
+    deadline: task.deadline,
+  }));
+};
+
+
+/* =====================================================
+   GET BLOCKER SUMMARY
+===================================================== */
+exports.getBlockerSummary = async (
+  projectId,
+  user,
+  token
+) => {
+
+  const role = await getRoleSafe(
+    projectId,
+    user.id,
+    token
+  );
+
+  if (role !== "LEADER") {
+    throw new Error(
+      "Only leaders can access blocker summary"
+    );
+  }
+
+  const [
+    pending,
+    blocked,
+    dependency,
+    requirements,
+    external
+  ] = await Promise.all([
+
+    Task.count({
+      where: {
+        projectId,
+        status: "BLOCKER_PENDING_APPROVAL",
+      },
+    }),
+
+    Task.count({
+      where: {
+        projectId,
+        status: "BLOCKED",
+      },
+    }),
+
+    Task.count({
+      where: {
+        projectId,
+        status: "BLOCKED",
+        blockerType: "DEPENDENCY_TASK",
+      },
+    }),
+
+    Task.count({
+      where: {
+        projectId,
+        status: "BLOCKED",
+        blockerType:
+          "REQUIREMENTS_MISSING",
+      },
+    }),
+
+    Task.count({
+      where: {
+        projectId,
+        status: "BLOCKED",
+        blockerType:
+          "EXTERNAL_DEPENDENCY",
+      },
+    }),
+
+  ]);
+
+  return {
+    pendingApproval: pending,
+    activeBlocked: blocked,
+    byType: {
+      dependency,
+      requirements,
+      external,
+    },
+  };
+};
+
+
+
+
