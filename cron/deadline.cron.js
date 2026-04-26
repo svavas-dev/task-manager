@@ -1,63 +1,71 @@
 const cron = require("node-cron");
-const Task = require("../models/tasks");
-const { Op } = require("sequelize")
-const runDeadlineChecks = async () => {
-  console.log("⏰ Running task deadline checker...");
 
-  const now = new Date();
+const {
+  runAllBlockAutomations,
+  autoResolveDependentTasks,
+} = require("../service/block.automation.service");
 
-  try {
-    // 1️⃣ ASSIGNED → IN_PROGRESS when startDate reached
-    await Task.update(
-      { status: "IN_PROGRESS" },
-      {
-        where: {
-          status: "ASSIGNED",
-          startDate: { [Op.lte]: now }
-        }
-      }
+/* ======================================
+   MASTER AUTOMATION RUNNER
+====================================== */
+const runTaskAutomations =
+  async () => {
+    console.log(
+      "⚙️ Running task automations..."
     );
 
-    // 2️⃣ BLOCKED → FAILED when deadline passed
-    await Task.update(
-      { status: "FAILED" },
-      {
-        where: {
-          status: "BLOCKED",
-          deadline: { [Op.lt]: now }
-        }
-      }
-    );
+    try {
+      await runAllBlockAutomations();
 
-    // 3️⃣ IN_PROGRESS → MISSED when deadline passed
-    await Task.update(
-      { status: "MISSED" },
-      {
-        where: {
-          status: "IN_PROGRESS",
-          deadline: { [Op.lt]: now }
-        }
-      }
-    );
+      console.log(
+        "✅ Task automations completed"
+      );
+    } catch (err) {
+      console.error(
+        "❌ Automation error:",
+        err.message
+      );
+    }
+  };
 
-    // 4️⃣ UNDER_REVIEW → AT RISK
-    await Task.update(
-      { isAtRisk: true },
-      {
-        where: {
-          status: "UNDER_REVIEW",
-          updatedAt: { [Op.lt]: new Date(now - 2 * 24 * 60 * 60 * 1000) } // 2 days
-        }
-      }
-    );
+/* ======================================
+   OPTIONAL MANUAL DEPENDENCY TRIGGER
+   (Can be called after task completed)
+====================================== */
+const runDependencyCheck =
+  async (completedTaskId) => {
+    try {
+      await autoResolveDependentTasks(
+        completedTaskId
+      );
+    } catch (err) {
+      console.error(
+        "❌ Dependency check error:",
+        err.message
+      );
+    }
+  };
 
-    console.log("✅ Deadline check completed");
-  } catch (err) {
-    console.error("❌ Deadline cron error:", err.message);
-  }
+/* ======================================
+   SCHEDULES
+====================================== */
+
+/*
+Every 5 minutes:
+✅ Auto start tasks
+✅ Auto unblock external blockers
+✅ Deadline expiry
+✅ Review risk flags
+*/
+cron.schedule(
+  "*/5 * * * *",
+  runTaskAutomations
+);
+
+/* ======================================
+   EXPORTS
+====================================== */
+module.exports = {
+  runTaskAutomations,
+  runDependencyCheck,
 };
-
-// 🕒 Run every 10 minutes
-cron.schedule("*/10 * * * *", runDeadlineChecks);
-
-module.exports = runDeadlineChecks;

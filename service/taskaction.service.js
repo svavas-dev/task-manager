@@ -173,45 +173,90 @@ exports.performTaskAction = async (
     throw new Error("Task not found");
   }
 
-  // Hierarchy guards
-  if (task.level === 0 && action === "SUBMIT_WORK") {
-    throw new Error("Parent tasks cannot submit work directly");
+  /* ------------------------------------------
+     HIERARCHY GUARDS
+  ------------------------------------------ */
+  if (
+    task.level === 0 &&
+    action === "SUBMIT_WORK"
+  ) {
+    throw new Error(
+      "Parent tasks cannot submit work directly"
+    );
   }
 
-  if (task.level === 1 && action === "MARK_AS_DONE") {
-    throw new Error("Only parent tasks can be marked as done");
+  if (
+    task.level === 1 &&
+    action === "MARK_AS_DONE"
+  ) {
+    throw new Error(
+      "Only parent tasks can be marked as done"
+    );
   }
 
-  // Authorization
-  const role = await getRoleSafe(task.projectId, user.id, token);
+/* ------------------------------------------
+   AUTHORIZATION
+------------------------------------------ */
+let role;
+
+if (
+  user?.id === "SYSTEM" ||
+  user?.role === "SYSTEM"
+) {
+  role = "SYSTEM";
+} else {
+  role = await getRoleSafe(
+    task.projectId,
+    user.id,
+    token
+  );
 
   if (!role) {
-    throw new Error("User not part of project");
+    throw new Error(
+      "User not part of project"
+    );
   }
+}
 
-  const isAssignee = task.assigneeIds
+const isAssignee =
+  task.assigneeIds
     ?.map(String)
     .includes(String(user.id));
 
-  if (role !== "LEADER" && !isAssignee) {
-    throw new Error("You are not assigned to this task");
-  }
+if (
+  role !== "LEADER" &&
+  role !== "SYSTEM" &&
+  !isAssignee
+) {
+  throw new Error(
+    "You are not assigned to this task"
+  );
+}
 
   /* ======================================================
-     MARK_AS_DONE validation
+     MARK AS DONE VALIDATION
   ====================================================== */
   if (action === "MARK_AS_DONE") {
-    const subtasks = await Task.findAll({
-      where: { parentTaskId: task.id },
-    });
+    const subtasks =
+      await Task.findAll({
+        where: {
+          parentTaskId: task.id,
+        },
+      });
 
     if (!subtasks.length) {
-      throw new Error("Parent task has no subtasks");
+      throw new Error(
+        "Parent task has no subtasks"
+      );
     }
 
-    const incomplete = subtasks.filter(
-      (st) => normalizeStatus(st.status) !== "SUBMITTED"
-    );
+    const incomplete =
+      subtasks.filter(
+        (st) =>
+          normalizeStatus(
+            st.status
+          ) !== "SUBMITTED"
+      );
 
     if (incomplete.length) {
       throw new Error(
@@ -226,120 +271,170 @@ exports.performTaskAction = async (
 
   const currentStatus = task.status;
 
-  let nextStatus = getNextStatus(currentStatus, action, role);
+  let nextStatus =
+    getNextStatus(
+      currentStatus,
+      action,
+      role
+    );
 
-  // 🔥 Resume actions return to stored previous state
+  /* ------------------------------------------
+     RESUME TO PREVIOUS STATE
+  ------------------------------------------ */
   if (
     action === "RESOLVE_BLOCKER" ||
-    action === "RESOLVE_NEGOTIATION" ||
-    nextStatus === "__PREVIOUS__"
+    action ===
+      "RESOLVE_NEGOTIATION" ||
+    nextStatus ===
+      "__PREVIOUS__"
   ) {
-    nextStatus = task.previousStatus || "ASSIGNED";
+    nextStatus =
+      task.previousStatus ||
+      "ASSIGNED";
   }
 
   /* ======================================================
      2️⃣ TRANSACTION
   ====================================================== */
 
-  const updatedTask = await sequelize.transaction(async (t) => {
+  const updatedTask =
+    await sequelize.transaction(
+      async (t) => {
+        const dbTask =
+          await Task.findByPk(
+            taskId,
+            {
+              transaction: t,
+              lock: t.LOCK.UPDATE,
+            }
+          );
 
-    const dbTask = await Task.findByPk(taskId, {
-      transaction: t,
-      lock: t.LOCK.UPDATE,
-    });
+        if (!dbTask) {
+          throw new Error(
+            "Task disappeared"
+          );
+        }
 
-    if (!dbTask) {
-      throw new Error("Task disappeared");
-    }
+        const previousState =
+          dbTask.toJSON();
 
-    const previousState = dbTask.toJSON();
+        /* --------------------------------------
+           IDEMPOTENCY GUARD
+        -------------------------------------- */
+        if (
+          normalizeStatus(
+            dbTask.status
+          ) ===
+          normalizeStatus(
+            nextStatus
+          )
+        ) {
+          return dbTask;
+        }
 
-    // Idempotency guard
-    if (
-      normalizeStatus(dbTask.status) ===
-      normalizeStatus(nextStatus)
-    ) {
-      return dbTask;
-    }
+        /* --------------------------------------
+           SIDE EFFECTS
+        -------------------------------------- */
+        await applyActionEffects(
+          dbTask,
+          action,
+          payload,
+          user,
+          req,
+          t
+        );
 
-    /* ==========================================
-       APPLY SIDE EFFECTS
-    ========================================== */
-    await applyActionEffects(
-      dbTask,
-      action,
-      payload,
-      user,
-      req,
-      t
+        /* --------------------------------------
+           MAIN STATUS UPDATE
+        -------------------------------------- */
+        dbTask.status =
+          nextStatus;
+
+        dbTask.lastUpdatedBy =
+          user.id;
+
+        dbTask.lastAction =
+          action;
+
+        await dbTask.save({
+          transaction: t,
+        });
+
+        /* --------------------------------------
+           VERSION SNAPSHOT
+        -------------------------------------- */
+        await saveTaskVersion(
+          dbTask,
+          user.id,
+          `${action}: ${currentStatus} → ${nextStatus}`,
+          t
+        );
+
+        /* --------------------------------------
+           AUDIT LOG
+        -------------------------------------- */
+        await logTaskActivity({
+          entity: dbTask,
+          actionType:
+            action,
+          user,
+          previousState,
+          metadata: {
+            entityType:
+              dbTask.level ===
+              0
+                ? "TASK"
+                : "SUBTASK",
+          },
+          transaction: t,
+        });
+
+        return dbTask;
+      }
     );
-
-    /* ==========================================
-       MAIN STATUS UPDATE
-    ========================================== */
-    dbTask.status = nextStatus;
-    dbTask.lastUpdatedBy = user.id;
-    dbTask.lastAction = action;
-
-    await dbTask.save({ transaction: t });
-
-    /* ==========================================
-       VERSION SNAPSHOT
-    ========================================== */
-    await saveTaskVersion(
-      dbTask,
-      user.id,
-      `${action}: ${currentStatus} → ${nextStatus}`,
-      t
-    );
-
-    /* ==========================================
-       AUDIT LOG
-    ========================================== */
-    await logTaskActivity({
-      entity: dbTask,
-      actionType: action,
-      user,
-      previousState,
-      metadata: {
-        entityType:
-          dbTask.level === 0 ? "TASK" : "SUBTASK",
-      },
-      transaction: t,
-    });
-
-    return dbTask;
-  });
 
   /* ======================================================
      3️⃣ POST COMMIT OPERATIONS
   ====================================================== */
 
   try {
-
     /* ------------------------------------------
        DOWNWARD PROPAGATION
     ------------------------------------------ */
-    if (updatedTask.level === 0) {
-
-      const subtasks = await Task.findAll({
-        where: { parentTaskId: updatedTask.id },
-      });
+    if (
+      updatedTask.level === 0
+    ) {
+      const subtasks =
+        await Task.findAll({
+          where: {
+            parentTaskId:
+              updatedTask.id,
+          },
+        });
 
       for (const subtask of subtasks) {
-
         if (
-          action === "ACCEPT_TASK" &&
-          subtask.status === "ASSIGNED"
+          action ===
+            "ACCEPT_TASK" &&
+          subtask.status ===
+            "ASSIGNED"
         ) {
-          subtask.status = "ACCEPTED";
+          subtask.status =
+            "ACCEPTED";
         }
 
         if (
-          action === "START_WORK" &&
-          ["ASSIGNED", "ACCEPTED"].includes(subtask.status)
+          action ===
+            "START_WORK" &&
+          [
+            "ASSIGNED",
+            "ACCEPTED",
+          ].includes(
+            subtask.status
+          )
         ) {
-          subtask.status = "IN_PROGRESS";
+          subtask.status =
+            "IN_PROGRESS";
         }
 
         await subtask.save();
@@ -347,50 +442,84 @@ exports.performTaskAction = async (
     }
 
     /* ------------------------------------------
-       AUTO CREATE SUBTASKS FROM OUTCOMES
+       AUTO CREATE SUBTASKS
     ------------------------------------------ */
     if (
-      action === "ACCEPT_TASK" &&
+      action ===
+        "ACCEPT_TASK" &&
       updatedTask.level === 0
     ) {
+      const outcomes =
+        Array.isArray(
+          updatedTask.expectedOutcome
+        )
+          ? updatedTask.expectedOutcome
+              .flat(
+                Infinity
+              )
+              .filter(
+                Boolean
+              )
+          : [];
 
-      const outcomes = Array.isArray(updatedTask.expectedOutcome)
-        ? updatedTask.expectedOutcome
-            .flat(Infinity)
-            .filter(Boolean)
-        : [];
+      for (
+        let i = 0;
+        i <
+        outcomes.length;
+        i++
+      ) {
+        const title =
+          String(
+            outcomes[i]
+          ).trim();
 
-      for (let i = 0; i < outcomes.length; i++) {
+        if (!title)
+          continue;
 
-        const title = String(outcomes[i]).trim();
+        const exists =
+          await Task.findOne(
+            {
+              where: {
+                parentTaskId:
+                  updatedTask.id,
+                derivedFromOutcomeIndex:
+                  i,
+              },
+            }
+          );
 
-        if (!title) continue;
-
-        const exists = await Task.findOne({
-          where: {
-            parentTaskId: updatedTask.id,
-            derivedFromOutcomeIndex: i,
-          },
-        });
-
-        if (exists) continue;
+        if (exists)
+          continue;
 
         await Task.create({
-          projectId: updatedTask.projectId,
-          csfId: updatedTask.csfId || null,
-          creatorId: user.id,
-          assigneeIds: [user.id],
+          projectId:
+            updatedTask.projectId,
+          csfId:
+            updatedTask.csfId ||
+            null,
+          creatorId:
+            user.id,
+          assigneeIds: [
+            user.id,
+          ],
           title,
           description:
             `Derived from parent task: ${updatedTask.title}`,
           priority:
-            updatedTask.priority || "MEDIUM",
-          parentTaskId: updatedTask.id,
+            updatedTask.priority ||
+            "MEDIUM",
+          parentTaskId:
+            updatedTask.id,
           level: 1,
-          derivedFromOutcomeIndex: i,
-          deadline: updatedTask.deadline || null,
-          status: "ASSIGNED",
-          expectedOutcome: [],
+          derivedFromOutcomeIndex:
+            i,
+          deadline:
+            updatedTask.deadline ||
+            null,
+          status:
+            "ASSIGNED",
+          expectedOutcome:
+            [],
           progress: 0,
           isAtRisk: false,
         });
@@ -400,13 +529,30 @@ exports.performTaskAction = async (
     /* ------------------------------------------
        UPWARD PARENT SYNC
     ------------------------------------------ */
-    if (updatedTask.parentTaskId) {
+    if (
+      updatedTask.parentTaskId
+    ) {
       await syncParentFromSubtasks(
         updatedTask.parentTaskId
       );
     }
 
-  } catch (postCommitError) {
+    /* ------------------------------------------
+       AUTO RESOLVE INTERNAL DEPENDENCY BLOCKERS
+    ------------------------------------------ */
+    if (
+      String(
+        updatedTask.status
+      ).toUpperCase() ===
+      "COMPLETED"
+    ) {
+      await autoResolveDependentTasks(
+        updatedTask.id
+      );
+    }
+  } catch (
+    postCommitError
+  ) {
     console.error(
       "Post-commit operation failed:",
       postCommitError

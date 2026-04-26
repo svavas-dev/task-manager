@@ -1,5 +1,5 @@
 /* ============================================
-   TASK WORKFLOW ENGINE (ENTERPRISE VERSION)
+   TASK WORKFLOW ENGINE (UPDATED BLOCKER QUEUE VERSION)
 ============================================ */
 
 /* ---------- 1. STATE TRANSITIONS ---------- */
@@ -11,7 +11,7 @@ const FLOW = {
   =============================== */
   ASSIGNED: {
     ACCEPT_TASK: "ACCEPTED",
-    REJECT_TASK: "BLOCKED",           // optional semantic choice
+    REJECT_TASK: "BLOCKED",
     NEGOTIATE: "NEGOTIATION",
     REASSIGN_TASK: "ASSIGNED",
     AUTO_DEADLINE_EXPIRE: "FAILED",
@@ -23,7 +23,7 @@ const FLOW = {
   ACCEPTED: {
     START_WORK: "IN_PROGRESS",
     NEGOTIATE: "NEGOTIATION",
-    RAISE_BLOCKER: "BLOCKED",
+    RAISE_BLOCKER: "BLOCKER_PENDING_APPROVAL",
     REASSIGN_TASK: "ASSIGNED",
   },
 
@@ -32,10 +32,10 @@ const FLOW = {
   =============================== */
   IN_PROGRESS: {
     SUBMIT_WORK: "SUBMITTED",
-    MARK_AS_DONE: "UNDER_REVIEW",     // parent-level
+    MARK_AS_DONE: "UNDER_REVIEW",
     NEGOTIATE: "NEGOTIATION",
-    RAISE_BLOCKER: "BLOCKED",
-    REASSIGN_TASK: "ASSIGNED",        // mid-work reassignment resets ownership
+    RAISE_BLOCKER: "BLOCKER_PENDING_APPROVAL",
+    REASSIGN_TASK: "ASSIGNED",
     AUTO_DEADLINE_EXPIRE: "MISSED",
   },
 
@@ -44,33 +44,41 @@ const FLOW = {
   =============================== */
   SUBMITTED: {
     REOPEN_TASK: "IN_PROGRESS",
+    AUTO_DEADLINE_EXPIRE: "MISSED"
   },
 
   /* ===============================
-     REVIEW PHASE (PARENT)
+     REVIEW PHASE
   =============================== */
   UNDER_REVIEW: {
     APPROVE_WORK: "COMPLETED",
-    REJECT_WORK: "IN_PROGRESS",       // rework
-    REASSIGN_TASK: "IN_PROGRESS",     // rework by another assignee
+    REJECT_WORK: "IN_PROGRESS",
+    REASSIGN_TASK: "IN_PROGRESS",
+  },
+
+  /* ===============================
+     BLOCKER WAITING LEADER APPROVAL
+  =============================== */
+  BLOCKER_PENDING_APPROVAL: {
+    APPROVE_BLOCKER: "BLOCKED",
+    REJECT_BLOCKER: "__PREVIOUS__",
   },
 
   /* ===============================
      BLOCKED STATE
   =============================== */
   BLOCKED: {
-    RESOLVE_BLOCKER: "ASSIGNED",
+    RESOLVE_BLOCKER: "__PREVIOUS__",
     AUTO_DEADLINE_EXPIRE: "FAILED",
   },
 
   /* ===============================
-     NEGOTIATION STATE
+     NEGOTIATION
   =============================== */
-NEGOTIATION: {
-  RESOLVE_NEGOTIATION: "IN_PROGRESS",
-  REASSIGN_TASK: "ASSIGNED",
-},
-
+  NEGOTIATION: {
+    RESOLVE_NEGOTIATION: "__PREVIOUS__",
+    REASSIGN_TASK: "ASSIGNED",
+  },
 
   /* ===============================
      TERMINAL STATES
@@ -98,6 +106,8 @@ const PERMISSIONS = {
   LEADER: [
     "APPROVE_WORK",
     "REJECT_WORK",
+    "APPROVE_BLOCKER",
+    "REJECT_BLOCKER",
     "RESOLVE_BLOCKER",
     "REASSIGN_TASK",
     "RESOLVE_NEGOTIATION",
@@ -106,6 +116,7 @@ const PERMISSIONS = {
 
   SYSTEM: [
     "AUTO_DEADLINE_EXPIRE",
+    "RESOLVE_BLOCKER",
   ],
 };
 
@@ -122,7 +133,7 @@ function getNextStatus(currentStatus, action, role) {
   // 2️⃣ State validation
   const stateActions = FLOW[currentStatus];
 
-  if (!stateActions || !stateActions[action]) {
+  if (!stateActions || !(action in stateActions)) {
     throw new Error(
       `Invalid transition: ${action} not allowed when status is ${currentStatus}`
     );
@@ -141,4 +152,4 @@ exports.canTransition = (current, next) => {
 };
 
 
-module.exports = { getNextStatus };
+module.exports = { getNextStatus, FLOW };

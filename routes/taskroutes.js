@@ -91,4 +91,27 @@ router.get(
   authMiddleware,
   taskController.getTaskDropdown
 );
+
+/* =====================================================
+   routes/task.routes.js (ADD THESE 3 BLOCKS)
+===================================================== */
+
+// 🔥 BLOCKER QUEUE APIs (place before /:taskId routes)
+router.get(
+  "/project/:projectId/blockers/pending",
+  authMiddleware,
+  taskController.getPendingBlockers
+);
+
+router.get(
+  "/project/:projectId/blockers/active",
+  authMiddleware,
+  taskController.getActiveBlockedTasks
+);
+
+router.get(
+  "/project/:projectId/blockers/summary",
+  authMiddleware,
+  taskController.getBlockerSummary
+);
  module.exports = router;
