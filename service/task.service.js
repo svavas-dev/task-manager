@@ -308,51 +308,111 @@ exports.getMyAssignedTasks = async (
 const { Op, Sequelize } = require("sequelize");
 const Task = require("../models/tasks");
 
-exports.getMyPersonalTasks = async (user) => {
-  if (!user?.id) throw new Error("UserId missing");
+exports.getMyPersonalTasks = async (
+  user
+) => {
+  if (!user?.id) {
+    throw new Error(
+      "UserId missing"
+    );
+  }
+
+  /* =====================================
+     MEMBER ACTIVE TASKS ONLY
+  ===================================== */
+  const allowedStatuses = [
+    "ASSIGNED",
+    "ACCEPTED",
+    "IN_PROGRESS",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+  ];
 
   const tasks = await Task.findAll({
-    where: Sequelize.where(
-      Sequelize.fn(
-        "JSON_CONTAINS",
-        Sequelize.col("assigneeIds"),
-        JSON.stringify(user.id)
-      ),
-      1
-    ),
-    order: [["createdAt", "DESC"]],
-    raw: true
+    where: {
+      [Op.and]: [
+        Sequelize.where(
+          Sequelize.fn(
+            "JSON_CONTAINS",
+            Sequelize.col(
+              "assigneeIds"
+            ),
+            JSON.stringify(
+              user.id
+            )
+          ),
+          1
+        ),
+        {
+          status: {
+            [Op.in]:
+              allowedStatuses,
+          },
+        },
+      ],
+    },
+    order: [
+      ["createdAt", "DESC"],
+    ],
+    raw: true,
   });
 
   const taskMap = {};
   const result = [];
 
-  // 1️⃣ Normalize
-  tasks.forEach(t => {
+  /* =====================================
+     NORMALIZE
+  ===================================== */
+  tasks.forEach((t) => {
     taskMap[t.id] = {
       ...t,
-      expectedOutcome: t.expectedOutcome || [],
-      progress: t.progress || 0,
-      isAtRisk: t.isAtRisk || false,
-      subtasks: []
+      expectedOutcome:
+        t.expectedOutcome || [],
+      progress:
+        t.progress || 0,
+      isAtRisk:
+        t.isAtRisk || false,
+      subtasks: [],
     };
   });
 
-  // 2️⃣ Attach children if parent is also assigned
-  Object.values(taskMap).forEach(task => {
-    if (task.parentTaskId && taskMap[task.parentTaskId]) {
-      taskMap[task.parentTaskId].subtasks.push(task);
+  /* =====================================
+     ATTACH CHILDREN
+  ===================================== */
+  Object.values(taskMap).forEach(
+    (task) => {
+      if (
+        task.parentTaskId &&
+        taskMap[
+          task.parentTaskId
+        ]
+      ) {
+        taskMap[
+          task.parentTaskId
+        ].subtasks.push(task);
+      }
     }
-  });
+  );
 
-  // 3️⃣ Determine top-level tasks
-  Object.values(taskMap).forEach(task => {
-    const parentAssigned = task.parentTaskId && taskMap[task.parentTaskId];
+  /* =====================================
+     TOP LEVEL ONLY
+  ===================================== */
+  Object.values(taskMap).forEach(
+    (task) => {
+      const parentAssigned =
+        task.parentTaskId &&
+        taskMap[
+          task.parentTaskId
+        ];
 
-    if (!task.parentTaskId || !parentAssigned) {
-      result.push(task);
+      if (
+        !task.parentTaskId ||
+        !parentAssigned
+      ) {
+        result.push(task);
+      }
     }
-  });
+  );
 
   return result;
 };
