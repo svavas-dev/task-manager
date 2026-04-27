@@ -191,17 +191,54 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
 /* =====================================================
    GET MY ASSIGNED TASKS
 ===================================================== */
-exports.getMyAssignedTasks = async (projectId, user, token) => {
-  const role = await getRoleSafe(projectId, user.id, token);
-  if (!role) throw new Error("User not part of project");
+exports.getMyAssignedTasks = async (
+  projectId,
+  user,
+  token
+) => {
+  const role = await getRoleSafe(
+    projectId,
+    user.id,
+    token
+  );
 
-  const tasks = await taskRepo.findAssignedTasks(projectId, user.id);
+  if (!role) {
+    throw new Error(
+      "User not part of project"
+    );
+  }
+
+  const tasks =
+    await taskRepo.findAssignedTasks(
+      projectId,
+      user.id
+    );
+
+  /* =====================================
+     ONLY ACTIVE MEMBER WORKBOARD TASKS
+  ===================================== */
+  const allowedStatuses = [
+    "ASSIGNED",
+    "ACCEPTED",
+    "IN_PROGRESS",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+  ];
+
+  const filteredTasks =
+    tasks.filter((t) =>
+      allowedStatuses.includes(
+        String(t.status).toUpperCase()
+      )
+    );
 
   const taskMap = {};
   const result = [];
 
-  // 1️⃣ Normalize tasks
-  tasks.forEach(t => {
+  /* =====================================
+     NORMALIZE TASKS
+  ===================================== */
+  filteredTasks.forEach((t) => {
     taskMap[t.id] = {
       id: t.id,
       projectId: t.projectId,
@@ -209,7 +246,8 @@ exports.getMyAssignedTasks = async (projectId, user, token) => {
       creatorId: t.creatorId,
       title: t.title,
       description: t.description,
-      expectedOutcome: t.expectedOutcome || [],
+      expectedOutcome:
+        t.expectedOutcome || [],
       priority: t.priority,
       status: t.status,
       progress: t.progress || 0,
@@ -223,21 +261,43 @@ exports.getMyAssignedTasks = async (projectId, user, token) => {
     };
   });
 
-  // 2️⃣ Attach subtasks IF parent also assigned
-  Object.values(taskMap).forEach(task => {
-    if (task.parentTaskId && taskMap[task.parentTaskId]) {
-      taskMap[task.parentTaskId].subtasks.push(task);
+  /* =====================================
+     ATTACH SUBTASKS
+  ===================================== */
+  Object.values(taskMap).forEach(
+    (task) => {
+      if (
+        task.parentTaskId &&
+        taskMap[
+          task.parentTaskId
+        ]
+      ) {
+        taskMap[
+          task.parentTaskId
+        ].subtasks.push(task);
+      }
     }
-  });
+  );
 
-  // 3️⃣ Decide what becomes top-level in My Tasks
-  Object.values(taskMap).forEach(task => {
-    const parentAlsoAssigned = task.parentTaskId && taskMap[task.parentTaskId];
+  /* =====================================
+     TOP LEVEL TASKS ONLY
+  ===================================== */
+  Object.values(taskMap).forEach(
+    (task) => {
+      const parentAlsoAssigned =
+        task.parentTaskId &&
+        taskMap[
+          task.parentTaskId
+        ];
 
-    if (!task.parentTaskId || !parentAlsoAssigned) {
-      result.push(task);
+      if (
+        !task.parentTaskId ||
+        !parentAlsoAssigned
+      ) {
+        result.push(task);
+      }
     }
-  });
+  );
 
   return result;
 };
