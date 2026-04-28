@@ -217,13 +217,16 @@ exports.getMyAssignedTasks = async (
   /* =====================================
      ONLY ACTIVE MEMBER WORKBOARD TASKS
   ===================================== */
-  const allowedStatuses = [
-    "ASSIGNED",
-    "ACCEPTED",
-    "IN_PROGRESS",
-    "SUBMITTED",
-    "UNDER_REVIEW",
-  ];
+const allowedStatuses = [
+  "ASSIGNED",
+  "ACCEPTED",
+  "IN_PROGRESS",
+  "SUBMITTED",
+  "UNDER_REVIEW",
+  "BLOCKED",
+  "BLOCKER_PENDING_APPROVAL",
+  "NEGOTIATION"
+];
 
   const filteredTasks =
     tasks.filter((t) =>
