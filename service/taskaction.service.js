@@ -40,42 +40,81 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
 /* =====================================================
    PARENT SYNC FROM SUBTASKS
 ===================================================== */
-const syncChildrenFromParent = async (parentId, transaction) => {
-  const parent = await Task.findByPk(parentId, { transaction });
+
+const syncParentFromSubtasks = async (parentId, transaction) => {
+
+  const parent = await Task.findByPk(parentId, {
+    transaction,
+  });
+
   if (!parent) return;
 
   const subtasks = await Task.findAll({
     where: { parentTaskId: parentId },
-    transaction
+    transaction,
   });
 
-  const state = String(parent.status).toUpperCase();
+  if (!subtasks.length) return;
 
-  for (const child of subtasks) {
+  const statuses = subtasks.map(t => String(t.status).toUpperCase());
 
-    if (
-      ["BLOCKED", "NEGOTIATION", "BLOCKER_PENDING_APPROVAL"].includes(state)
-    ) {
-      child.previousStatus = child.status;
-      child.status = state;
-    }
+  /* ==========================================
+     PROGRESS = AVG OF CHILDREN
+  ========================================== */
+  parent.progress = Math.round(
+    subtasks.reduce(
+      (sum, task) => sum + (task.progress || 0),
+      0
+    ) / subtasks.length
+  );
 
-    else if (
-      ["ASSIGNED","ACCEPTED","IN_PROGRESS"].includes(state) &&
-      ["BLOCKED","NEGOTIATION","BLOCKER_PENDING_APPROVAL"].includes(
-        String(child.status).toUpperCase()
-      )
-    ) {
-      child.status = child.previousStatus || "ASSIGNED";
-      child.previousStatus = null;
-    }
+  /* ==========================================
+     STATUS PRIORITY LOGIC
+  ========================================== */
 
-    else if (state === "COMPLETED") {
-      child.status = "COMPLETED";
-    }
-
-    await child.save({ transaction });
+  // All done
+  if (statuses.every(s => s === "COMPLETED")) {
+    parent.status = "COMPLETED";
   }
+
+  // Any active execution
+  else if (
+    statuses.includes("IN_PROGRESS") ||
+    statuses.includes("UNDER_REVIEW") ||
+    statuses.includes("SUBMITTED")
+  ) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // Any paused child = parent still active but risky
+  else if (
+    statuses.includes("BLOCKED") ||
+    statuses.includes("NEGOTIATION")
+  ) {
+    parent.status = "IN_PROGRESS";
+  }
+
+  // Accepted but not started
+  else if (statuses.includes("ACCEPTED")) {
+    parent.status = "ACCEPTED";
+  }
+
+  // Default pending
+  else {
+    parent.status = "ASSIGNED";
+  }
+
+  /* ==========================================
+     RISK LOGIC
+  ========================================== */
+  parent.isAtRisk = subtasks.some(task =>
+    task.isAtRisk === true ||
+    ["BLOCKED", "NEGOTIATION", "MISSED"].includes(
+      String(task.status).toUpperCase()
+    )
+  );
+
+  await parent.save({ transaction });
 };
 
 
@@ -155,54 +194,55 @@ exports.performTaskAction = async (
     );
   }
 
-  /* ------------------------------------------
-     AUTHORIZATION
-  ------------------------------------------ */
-  let role;
+/* ------------------------------------------
+   AUTHORIZATION
+------------------------------------------ */
+let role;
 
-  if (
-    user?.id === "SYSTEM" ||
-    user?.role === "SYSTEM"
-  ) {
-    role = "SYSTEM";
-  } else {
-    role = await getRoleSafe(
-      task.projectId,
-      user.id,
-      token
-    );
+if (
+  user?.id === "SYSTEM" ||
+  user?.role === "SYSTEM"
+) {
+  role = "SYSTEM";
+} else {
+  role = await getRoleSafe(
+    task.projectId,
+    user.id,
+    token
+  );
 
-    if (!role) {
-      throw new Error(
-        "User not part of project"
-      );
-    }
-  }
-
-  const isAssignee =
-    task.assigneeIds
-      ?.map(String)
-      .includes(String(user.id));
-
-  if (
-    role !== "LEADER" &&
-    role !== "SYSTEM" &&
-    !isAssignee
-  ) {
+  if (!role) {
     throw new Error(
-      "You are not assigned to this task"
+      "User not part of project"
     );
   }
+}
+
+const isAssignee =
+  task.assigneeIds
+    ?.map(String)
+    .includes(String(user.id));
+
+if (
+  role !== "LEADER" &&
+  role !== "SYSTEM" &&
+  !isAssignee
+) {
+  throw new Error(
+    "You are not assigned to this task"
+  );
+}
 
   /* ======================================================
      MARK AS DONE VALIDATION
   ====================================================== */
   if (action === "MARK_AS_DONE") {
-    const subtasks = await Task.findAll({
-      where: {
-        parentTaskId: task.id,
-      },
-    });
+    const subtasks =
+      await Task.findAll({
+        where: {
+          parentTaskId: task.id,
+        },
+      });
 
     if (!subtasks.length) {
       throw new Error(
@@ -211,16 +251,12 @@ exports.performTaskAction = async (
     }
 
     const incomplete =
-      subtasks.filter((st) => {
-        const s = normalizeStatus(
-          st.status
-        );
-
-        return ![
-          "SUBMITTED",
-          "COMPLETED",
-        ].includes(s);
-      });
+      subtasks.filter(
+        (st) =>
+          normalizeStatus(
+            st.status
+          ) !== "SUBMITTED"
+      );
 
     if (incomplete.length) {
       throw new Error(
@@ -233,8 +269,7 @@ exports.performTaskAction = async (
      DETERMINE NEXT STATUS
   ====================================================== */
 
-  const currentStatus =
-    task.status;
+  const currentStatus = task.status;
 
   let nextStatus =
     getNextStatus(
@@ -364,18 +399,50 @@ exports.performTaskAction = async (
 
   try {
     /* ------------------------------------------
-       PARENT TASK CONTROLS CHILDREN
+       DOWNWARD PROPAGATION
     ------------------------------------------ */
     if (
       updatedTask.level === 0
     ) {
-      await syncChildrenFromParent(
-        updatedTask.id
-      );
+      const subtasks =
+        await Task.findAll({
+          where: {
+            parentTaskId:
+              updatedTask.id,
+          },
+        });
+
+      for (const subtask of subtasks) {
+        if (
+          action ===
+            "ACCEPT_TASK" &&
+          subtask.status ===
+            "ASSIGNED"
+        ) {
+          subtask.status =
+            "ACCEPTED";
+        }
+
+        if (
+          action ===
+            "START_WORK" &&
+          [
+            "ASSIGNED",
+            "ACCEPTED",
+          ].includes(
+            subtask.status
+          )
+        ) {
+          subtask.status =
+            "IN_PROGRESS";
+        }
+
+        await subtask.save();
+      }
     }
 
     /* ------------------------------------------
-       AUTO CREATE SUBTASKS ON ACCEPT
+       AUTO CREATE SUBTASKS
     ------------------------------------------ */
     if (
       action ===
@@ -450,26 +517,17 @@ exports.performTaskAction = async (
             updatedTask.deadline ||
             null,
           status:
-            normalizeStatus(
-              updatedTask.status
-            ) ===
-            "ACCEPTED"
-              ? "ACCEPTED"
-              : "ASSIGNED",
+            "ASSIGNED",
           expectedOutcome:
             [],
           progress: 0,
           isAtRisk: false,
         });
       }
-
-      await syncChildrenFromParent(
-        updatedTask.id
-      );
     }
 
     /* ------------------------------------------
-       CHILD CHANGES CAN UPDATE PARENT
+       UPWARD PARENT SYNC
     ------------------------------------------ */
     if (
       updatedTask.parentTaskId
@@ -480,7 +538,7 @@ exports.performTaskAction = async (
     }
 
     /* ------------------------------------------
-       AUTO RESOLVE INTERNAL DEPENDENCIES
+       AUTO RESOLVE INTERNAL DEPENDENCY BLOCKERS
     ------------------------------------------ */
     if (
       String(
