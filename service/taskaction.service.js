@@ -9,9 +9,8 @@ const pisService = require("./external/pis.service");
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
 const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
-  const outcome = parent.expectedOutcome?.[index];
-
-  if (!outcome || !String(outcome).trim()) return;
+  const outcome = parent.expectedOutcome[index];
+  if (!outcome) return;
 
   const exists = await Task.findOne({
     where: {
@@ -22,51 +21,19 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
 
   if (exists) return;
 
-  /* ==========================================
-     SUBTASK STATUS RULE
-     Parent owns workflow decisions:
-     reject / negotiate / blocker happen only
-     on parent task, never on subtasks
-  ========================================== */
-
-  const parentStatus = String(parent.status || "ASSIGNED").toUpperCase();
-
-  let subtaskStatus = "ASSIGNED";
-
-  if (["IN_PROGRESS", "UNDER_REVIEW", "SUBMITTED"].includes(parentStatus)) {
-    subtaskStatus = "IN_PROGRESS";
-  } else if (parentStatus === "ACCEPTED") {
-    subtaskStatus = "ACCEPTED";
-  } else if (
-    [
-      "BLOCKED",
-      "BLOCKER_PENDING_APPROVAL",
-      "NEGOTIATION",
-      "FAILED",
-      "MISSED",
-      "COMPLETED",
-    ].includes(parentStatus)
-  ) {
-    // keep child dormant because parent controls these states
-    subtaskStatus = "ASSIGNED";
-  }
-
   await Task.create({
     projectId: parent.projectId,
     csfId: parent.csfId,
     creatorId: userId,
     assigneeIds: [userId],
-    title: String(outcome).trim(),
+    title: outcome,
     description: `Derived from outcome of parent task: ${parent.title}`,
     priority: parent.priority,
     parentTaskId: parent.id,
     level: 1,
     derivedFromOutcomeIndex: index,
     deadline: parent.deadline,
-    status: subtaskStatus,
-    expectedOutcome: [],
-    progress: 0,
-    isAtRisk: false,
+    status: "ASSIGNED",
   });
 };
 
