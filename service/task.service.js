@@ -521,21 +521,44 @@ const sequelize = require("../config/db");
 
 exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
   return await sequelize.transaction(async (t) => {
+    const parent = await Task.findByPk(taskId, {
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
 
-    const parent = await Task.findByPk(taskId, { transaction: t, lock: true });
-    if (!parent) throw new Error("Parent task not found");
+    if (!parent) {
+      throw new Error("Parent task not found");
+    }
 
-    if (parent.level !== 0)
-      throw new Error("Only parent tasks have expected outcomes");
+    if (parent.level !== 0) {
+      throw new Error(
+        "Only parent tasks have expected outcomes"
+      );
+    }
 
-    if (!parent.assigneeIds.includes(userId))
-      throw new Error("You are not assigned to this task");
+    if (
+      !parent.assigneeIds
+        ?.map(String)
+        .includes(String(userId))
+    ) {
+      throw new Error(
+        "You are not assigned to this task"
+      );
+    }
 
-    if (!Array.isArray(parent.expectedOutcome))
-      throw new Error("Task outcomes are not structured correctly");
+    if (!Array.isArray(parent.expectedOutcome)) {
+      throw new Error(
+        "Task outcomes are not structured correctly"
+      );
+    }
 
-    const outcome = String(parent.expectedOutcome[index] || "").trim();
-    if (!outcome) throw new Error("Invalid outcome index");
+    const outcome = String(
+      parent.expectedOutcome[index] || ""
+    ).trim();
+
+    if (!outcome) {
+      throw new Error("Invalid outcome index");
+    }
 
     const existing = await Task.findOne({
       where: {
@@ -543,32 +566,89 @@ exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
         derivedFromOutcomeIndex: index,
       },
       transaction: t,
-      lock: true
+      lock: t.LOCK.UPDATE,
     });
 
-    if (existing)
-      throw new Error("This outcome is already converted to a subtask");
+    if (existing) {
+      throw new Error(
+        "This outcome is already converted to a subtask"
+      );
+    }
 
-    const subtask = await Task.create({
-      projectId: parent.projectId,
-      csfId: parent.csfId,
-      creatorId: userId,
-      assigneeIds: [userId],
-      title: outcome,
-      description: `Derived from outcome of parent task: ${parent.title}`,
-      priority: parent.priority,
-      parentTaskId: parent.id,
-      level: 1,
-      derivedFromOutcomeIndex: index,
-      deadline: parent.deadline,
-      status: "ASSIGNED",
-      expectedOutcome: [],
-      progress: 0,
-      isAtRisk: false
-    }, { transaction: t });
+    /* ==========================================
+       CHILD STATUS SHOULD FOLLOW PARENT STATUS
+    ========================================== */
+    const parentStatus = String(
+      parent.status || "ASSIGNED"
+    ).toUpperCase();
 
-    // 🔥 Sync parent after adding child
-    await syncParentFromSubtasks(parent.id);
+    let childStatus = "ASSIGNED";
+
+    if (
+      [
+        "BLOCKED",
+        "BLOCKER_PENDING_APPROVAL",
+        "NEGOTIATION",
+        "UNDER_REVIEW",
+        "COMPLETED",
+        "FAILED",
+        "MISSED",
+      ].includes(parentStatus)
+    ) {
+      childStatus = parentStatus;
+    } else if (parentStatus === "IN_PROGRESS") {
+      childStatus = "IN_PROGRESS";
+    } else if (parentStatus === "ACCEPTED") {
+      childStatus = "ACCEPTED";
+    }
+
+    const subtask = await Task.create(
+      {
+        projectId: parent.projectId,
+        csfId: parent.csfId,
+        creatorId: userId,
+        assigneeIds: [userId],
+
+        title: outcome,
+        description: `Derived from outcome of parent task: ${parent.title}`,
+
+        priority: parent.priority,
+        parentTaskId: parent.id,
+        level: 1,
+        derivedFromOutcomeIndex: index,
+
+        deadline: parent.deadline,
+
+        status: childStatus,
+        previousStatus:
+          childStatus === parentStatus
+            ? "ASSIGNED"
+            : null,
+
+        expectedOutcome: [],
+        progress: 0,
+        isAtRisk: parent.isAtRisk || false,
+      },
+      { transaction: t }
+    );
+
+    /* ==========================================
+       UPWARD SYNC
+       Only for progress/readiness.
+    ========================================== */
+    await syncParentFromSubtasks(
+      parent.id,
+      t
+    );
+
+    /* ==========================================
+       DOWNWARD SYNC
+       Ensures all children match parent control state
+    ========================================== */
+    await syncChildrenFromParent(
+      parent.id,
+      t
+    );
 
     return subtask;
   });
