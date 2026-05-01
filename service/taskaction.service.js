@@ -9,9 +9,8 @@ const pisService = require("./external/pis.service");
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
 const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
-  const outcome = parent.expectedOutcome?.[index];
-
-  if (!outcome || !String(outcome).trim()) return;
+  const outcome = parent.expectedOutcome[index];
+  if (!outcome) return;
 
   const exists = await Task.findOne({
     where: {
@@ -62,31 +61,35 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
     csfId: parent.csfId,
     creatorId: userId,
     assigneeIds: [userId],
-    title: String(outcome).trim(),
+    title: outcome,
     description: `Derived from outcome of parent task: ${parent.title}`,
     priority: parent.priority,
     parentTaskId: parent.id,
     level: 1,
     derivedFromOutcomeIndex: index,
     deadline: parent.deadline,
-    status: subtaskStatus,
-    expectedOutcome: [],
-    progress: 0,
-    isAtRisk: false,
+    status: "ASSIGNED",
   });
 };
 
 /* =====================================================
    PARENT SYNC FROM SUBTASKS
 ===================================================== */
-const syncChildrenFromParent = async (parentId, transaction) => {
-  const parent = await Task.findByPk(parentId, { transaction });
+
+const syncParentFromSubtasks = async (parentId, transaction) => {
+
+  const parent = await Task.findByPk(parentId, {
+    transaction,
+  });
+
   if (!parent) return;
 
   const subtasks = await Task.findAll({
     where: { parentTaskId: parentId },
-    transaction
+    transaction,
   });
+
+  if (!subtasks.length) return;
 
   const state = String(parent.status).toUpperCase();
 
