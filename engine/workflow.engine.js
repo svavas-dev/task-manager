@@ -1,5 +1,5 @@
 /* ============================================
-   TASK WORKFLOW ENGINE (UPDATED BLOCKER QUEUE VERSION)
+   TASK WORKFLOW ENGINE (CLEAN + SAFE VERSION)
 ============================================ */
 
 /* ---------- 1. STATE TRANSITIONS ---------- */
@@ -11,7 +11,7 @@ const FLOW = {
   =============================== */
   ASSIGNED: {
     ACCEPT_TASK: "ACCEPTED",
-    REJECT_TASK: "BLOCKED",
+    REJECT_TASK: "REJECTED", // ✅ FIXED
     NEGOTIATE: "NEGOTIATION",
     REASSIGN_TASK: "ASSIGNED",
     AUTO_DEADLINE_EXPIRE: "FAILED",
@@ -44,7 +44,7 @@ const FLOW = {
   =============================== */
   SUBMITTED: {
     REOPEN_TASK: "IN_PROGRESS",
-    AUTO_DEADLINE_EXPIRE: "MISSED"
+    AUTO_DEADLINE_EXPIRE: "MISSED",
   },
 
   /* ===============================
@@ -78,6 +78,13 @@ const FLOW = {
   NEGOTIATION: {
     RESOLVE_NEGOTIATION: "__PREVIOUS__",
     REASSIGN_TASK: "ASSIGNED",
+  },
+
+  /* ===============================
+     🔴 REJECTED (NEW - TERMINAL BUT REVIVABLE)
+  =============================== */
+  REJECTED: {
+    REASSIGN_TASK: "ASSIGNED", // Leader edits & reassigns
   },
 
   /* ===============================
@@ -121,35 +128,94 @@ const PERMISSIONS = {
 };
 
 
-/* ---------- 3. ENGINE FUNCTION ---------- */
+/* ---------- 3. TERMINAL STATE CHECK ---------- */
 
-function getNextStatus(currentStatus, action, role) {
+const TERMINAL_STATES = [
+  "COMPLETED",
+  "FAILED",
+  "MISSED",
+];
 
-  // 1️⃣ Role validation
+/* REJECTED is special:
+   - terminal for members
+   - editable by leader
+*/
+const SOFT_TERMINAL_STATES = [
+  "REJECTED"
+];
+
+
+/* ---------- 4. ENGINE FUNCTION ---------- */
+
+function getNextStatus(currentStatus, action, role, task = null) {
+
+  const current = String(currentStatus).toUpperCase();
+
+  /* 1️⃣ Role validation */
   if (!PERMISSIONS[role]?.includes(action)) {
     throw new Error(`Role ${role} cannot perform ${action}`);
   }
 
-  // 2️⃣ State validation
-  const stateActions = FLOW[currentStatus];
+  /* 2️⃣ Prevent illegal transitions from terminal states */
+  if (TERMINAL_STATES.includes(current)) {
+    throw new Error(`Cannot transition from terminal state: ${current}`);
+  }
+
+  /* 3️⃣ State validation */
+  const stateActions = FLOW[current];
 
   if (!stateActions || !(action in stateActions)) {
     throw new Error(
-      `Invalid transition: ${action} not allowed when status is ${currentStatus}`
+      `Invalid transition: ${action} not allowed when status is ${current}`
     );
   }
 
-  // 3️⃣ Return next state
-  return stateActions[action];
+  let next = stateActions[action];
+
+  /* 4️⃣ Resolve __PREVIOUS__ safely */
+  if (next === "__PREVIOUS__") {
+    if (!task || !task.previousStatus) {
+      throw new Error("Previous status missing for rollback transition");
+    }
+    next = task.previousStatus;
+  }
+
+  return next;
 }
 
 
-/* ---------- 4. TRANSITION VALIDATOR ---------- */
+/* ---------- 5. TRANSITION VALIDATOR ---------- */
 
-exports.canTransition = (current, next) => {
+function canTransition(current, next) {
   const allowedNextStates = Object.values(FLOW[current] || {});
   return allowedNextStates.includes(next);
+}
+
+
+/* ---------- 6. PREVIOUS STATE TRACKER ---------- */
+
+function setPreviousState(task) {
+  const interruptStates = [
+    "BLOCKER_PENDING_APPROVAL",
+    "BLOCKED",
+    "NEGOTIATION",
+  ];
+
+  if (interruptStates.includes(task.status)) {
+    task.previousStatus = task.previousStatus || task.status;
+  } else {
+    task.previousStatus = task.status;
+  }
+}
+
+
+/* ---------- EXPORTS ---------- */
+
+module.exports = {
+  getNextStatus,
+  canTransition,
+  FLOW,
+  setPreviousState,
+  TERMINAL_STATES,
+  SOFT_TERMINAL_STATES,
 };
-
-
-module.exports = { getNextStatus, FLOW };
