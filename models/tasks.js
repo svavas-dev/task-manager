@@ -60,6 +60,7 @@ const Task = sequelize.define("Task", {
     "BLOCKER_PENDING_APPROVAL",
     "BLOCKED",
     "NEGOTIATION",
+      "REJECTED",
     "COMPLETED",
     "MISSED",
     "FAILED"
