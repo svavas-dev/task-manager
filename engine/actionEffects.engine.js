@@ -145,25 +145,58 @@ exports.applyActionEffects = async (
     /* =====================================================
        ❌ REJECT TASK
     ===================================================== */
-    case "REJECT_TASK": {
+case "REJECT_TASK": {
 
-      if (!payload?.reason?.trim())
-        throw new Error("Rejection reason required");
+  if (!payload?.reason?.trim()) {
+    throw new Error("Rejection reason required");
+  }
 
-      await logTaskActivity({
-        entity: task,
-        actionType: "TASK_REJECTED",
-        user,
-        previousState,
-        metadata: {
-          message: `rejected ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
-          reason: payload.reason.trim(),
-        },
+  const rejectionReason = payload.reason.trim();
+
+  // ✅ Store previous state BEFORE change
+  task.previousStatus = task.status;
+
+  // ✅ Set correct state (CRITICAL FIX)
+  task.status = "REJECTED";
+
+  // Optional but recommended
+  task.rejectionReason = rejectionReason;
+  task.rejectedAt = new Date();
+
+  // ✅ Reset execution-related fields
+  task.progress = 0;
+  task.isAtRisk = false;
+
+  // ⚠️ IMPORTANT: If parent task, reset children
+  if (task.level === 0) {
+    await Task.update(
+      {
+        status: "ASSIGNED",
+        progress: 0,
+        isAtRisk: false,
+      },
+      {
+        where: { parentTaskId: task.id },
         transaction,
-      });
+      }
+    );
+  }
 
-      break;
-    }
+  // ✅ Log activity AFTER state change
+  await logTaskActivity({
+    entity: task,
+    actionType: "TASK_REJECTED",
+    user,
+    previousState,
+    metadata: {
+      message: `rejected ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
+      reason: rejectionReason,
+    },
+    transaction,
+  });
+
+  break;
+}
 
     /* =====================================================
        🚫 RAISE BLOCKER
