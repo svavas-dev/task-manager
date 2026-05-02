@@ -8,6 +8,17 @@ const pisService = require("./external/pis.service");
 /* =====================================================
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
+
+const syncChildrenFromParent = async (parentId) => {
+  const parent = await Task.findByPk(parentId);
+  if (!parent) return;
+
+  if (!parent.expectedOutcome || !parent.expectedOutcome.length) return;
+
+  for (let i = 0; i < parent.expectedOutcome.length; i++) {
+    await convertOutcomeToSubtaskInternal(parent, i, parent.creatorId);
+  }
+};
 const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
   const outcome = parent.expectedOutcome[index];
   if (!outcome) return;
