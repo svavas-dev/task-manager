@@ -381,7 +381,8 @@ exports.performTaskAction = async (
   ========================================== */
 
   try {
-
+console.log("EXPECTED OUTCOME:", parent.expectedOutcome);
+console.log("IS ARRAY:", Array.isArray(parent.expectedOutcome));
 if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
   const parent = await Task.findByPk(updatedTask.id);
 
