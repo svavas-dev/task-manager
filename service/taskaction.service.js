@@ -410,7 +410,7 @@ exports.performTaskAction = async (
 
 const TERMINAL_STATUSES = [
   "COMPLETED",
-  "FAILED",
+
   "MISSED"
 ];
 
@@ -558,6 +558,15 @@ exports.editTask = async (taskId, updates, user, token) => {
       task.isAtRisk = false;
     }
 
+    else if (task.status === "REJECTED") {
+
+  task.status = "ASSIGNED"; // or "ACCEPTED"
+
+  task.previousStatus = null;
+  task.pauseReasonType = null;
+  task.pauseReasonCode = null;
+  task.resumedAt = new Date();
+}
     /* ==========================================
        SAVE TASK
     ========================================== */
