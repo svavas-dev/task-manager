@@ -382,14 +382,19 @@ exports.performTaskAction = async (
 
   try {
 
-    if (updatedTask.level === 0) {
-      await syncChildrenFromParent(updatedTask.id);
-    }
+if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
+  const parent = await Task.findByPk(updatedTask.id);
 
-    if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
-      // (keep your existing logic unchanged)
-      await syncChildrenFromParent(updatedTask.id);
+  if (Array.isArray(parent.expectedOutcome)) {
+    for (let i = 0; i < parent.expectedOutcome.length; i++) {
+      await convertOutcomeToSubtaskInternal(
+        parent,
+        i,
+        parent.creatorId
+      );
     }
+  }
+}
 
     if (updatedTask.parentTaskId) {
       await syncParentFromSubtasks(updatedTask.parentTaskId);
