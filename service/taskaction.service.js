@@ -379,7 +379,7 @@ exports.performTaskAction = async (
   /* ==========================================
      POST COMMIT
   ========================================== */
-
+console.log("🔥 ACTION RECEIVED:", action);
   try {
 console.log("EXPECTED OUTCOME:", parent.expectedOutcome);
 console.log("IS ARRAY:", Array.isArray(parent.expectedOutcome));
