@@ -16,7 +16,19 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId, transactio
     return;
   }
 
-  const outcome = parent.expectedOutcome[index];
+ let outcome = parent.expectedOutcome[index];
+
+// 🔥 flatten if nested
+if (Array.isArray(outcome)) {
+  console.log("⚠️ [convert] outcome is array, flattening:", outcome);
+  outcome = outcome[0]; // or outcome.join(", ")
+}
+
+// 🔒 final safety
+if (typeof outcome !== "string") {
+  console.log("❌ [convert] invalid outcome type:", outcome);
+  return;
+}
 
   if (!outcome) {
     console.log("⚠️ [convert] No outcome at index:", index);
