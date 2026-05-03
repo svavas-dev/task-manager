@@ -8,64 +8,52 @@ const pisService = require("./external/pis.service");
 /* =====================================================
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
+const convertOutcomeToSubtaskInternal = async (parent, index, userId, transaction = null) => {
+  console.log("👉 [convert] START for index:", index, "task:", parent.id);
 
-const syncChildrenFromParent = async (parentId) => {
-  const parent = await Task.findByPk(parentId);
-  if (!parent) return;
-
-  if (!parent.expectedOutcome || !parent.expectedOutcome.length) return;
-
-  for (let i = 0; i < parent.expectedOutcome.length; i++) {
-    await convertOutcomeToSubtaskInternal(parent, i, parent.creatorId);
+  if (!parent.expectedOutcome || !Array.isArray(parent.expectedOutcome)) {
+    console.log("❌ [convert] expectedOutcome missing or invalid");
+    return;
   }
-};
-const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
+
   const outcome = parent.expectedOutcome[index];
-  if (!outcome) return;
+
+  if (!outcome) {
+    console.log("⚠️ [convert] No outcome at index:", index);
+    return;
+  }
 
   const exists = await Task.findOne({
     where: {
       parentTaskId: parent.id,
       derivedFromOutcomeIndex: index,
     },
+    transaction,
   });
 
-  if (exists) return;
+  if (exists) {
+    console.log("⚠️ [convert] Subtask already exists for index:", index);
+    return;
+  }
 
   const parentStatus = String(parent.status || "ASSIGNED").toUpperCase();
-
   let subtaskStatus = "ASSIGNED";
 
-  /* ==========================================
-     CORRECT STATE MAPPING
-  ========================================== */
-
-  if (parentStatus === "ACCEPTED") {
-    subtaskStatus = "ACCEPTED";
-  }
-
-  else if (parentStatus === "IN_PROGRESS") {
-    subtaskStatus = "IN_PROGRESS";
-  }
-
-  // 🔒 IMPORTANT: do NOT activate children in review/submitted
-  else if (["SUBMITTED", "UNDER_REVIEW"].includes(parentStatus)) {
-    subtaskStatus = "SUBMITTED"; // or keep ASSIGNED if you want strict freeze
-  }
-
+  if (parentStatus === "ACCEPTED") subtaskStatus = "ACCEPTED";
+  else if (parentStatus === "IN_PROGRESS") subtaskStatus = "IN_PROGRESS";
+  else if (["SUBMITTED", "UNDER_REVIEW"].includes(parentStatus)) subtaskStatus = "SUBMITTED";
   else if (
-    [
-      "BLOCKED",
-      "BLOCKER_PENDING_APPROVAL",
-      "NEGOTIATION",
-      "FAILED",
-      "MISSED",
-      "COMPLETED",
-      "REJECTED"
-    ].includes(parentStatus)
+    ["BLOCKED", "BLOCKER_PENDING_APPROVAL", "NEGOTIATION", "FAILED", "MISSED", "COMPLETED", "REJECTED"]
+      .includes(parentStatus)
   ) {
     subtaskStatus = "ASSIGNED";
   }
+
+  console.log("✅ [convert] Creating subtask:", {
+    parentId: parent.id,
+    index,
+    status: subtaskStatus,
+  });
 
   await Task.create({
     projectId: parent.projectId,
@@ -79,9 +67,22 @@ const convertOutcomeToSubtaskInternal = async (parent, index, userId) => {
     level: 1,
     derivedFromOutcomeIndex: index,
     deadline: parent.deadline,
-    status: "ASSIGNED",
-  });
+    status: subtaskStatus, // ✅ FIXED
+  }, { transaction });
+
+  console.log("🎉 [convert] Subtask CREATED for index:", index);
 };
+const syncChildrenFromParent = async (parentId) => {
+  const parent = await Task.findByPk(parentId);
+  if (!parent) return;
+
+  if (!parent.expectedOutcome || !parent.expectedOutcome.length) return;
+
+  for (let i = 0; i < parent.expectedOutcome.length; i++) {
+    await convertOutcomeToSubtaskInternal(parent, i, parent.creatorId);
+  }
+};
+
 
 /* =====================================================
    PARENT SYNC FROM SUBTASKS
@@ -376,43 +377,58 @@ exports.performTaskAction = async (
     return dbTask;
   });
 
-  /* ==========================================
-     POST COMMIT
-  ========================================== */
+/* ==========================================
+   POST COMMIT
+========================================== */
+
 console.log("🔥 ACTION RECEIVED:", action);
-  try {
-console.log("EXPECTED OUTCOME:", parent.expectedOutcome);
-console.log("IS ARRAY:", Array.isArray(parent.expectedOutcome));
-if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
-  const parent = await Task.findByPk(updatedTask.id);
 
-  if (Array.isArray(parent.expectedOutcome)) {
-    for (let i = 0; i < parent.expectedOutcome.length; i++) {
-      await convertOutcomeToSubtaskInternal(
-        parent,
-        i,
-        parent.creatorId
-      );
+try {
+  // 🔥 CREATE SUBTASKS ON ACCEPT
+  if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
+    console.log("🚀 ACCEPT_TASK detected for parent task:", updatedTask.id);
+
+    const parent = await Task.findByPk(updatedTask.id);
+
+    if (!parent) {
+      console.log("❌ Parent not found after update");
+      return updatedTask;
+    }
+
+    console.log("📦 expectedOutcome:", parent.expectedOutcome);
+
+    if (!Array.isArray(parent.expectedOutcome) || parent.expectedOutcome.length === 0) {
+      console.log("❌ No expectedOutcome → skipping subtask creation");
+    } else {
+      for (let i = 0; i < parent.expectedOutcome.length; i++) {
+        console.log("➡️ Creating subtask index:", i);
+
+        await convertOutcomeToSubtaskInternal(
+          parent,
+          i,
+          parent.creatorId
+        );
+      }
+
+      console.log("✅ Subtasks creation finished");
     }
   }
-}
 
-    if (updatedTask.parentTaskId) {
-      await syncParentFromSubtasks(updatedTask.parentTaskId);
-    }
-
-    if (normalizeStatus(updatedTask.status) === "COMPLETED") {
-      await autoResolveDependentTasks(updatedTask.id);
-    }
-
-  } catch (err) {
-    console.error("Post-commit operation failed:", err);
+  // 🔄 Sync parent from subtasks
+  if (updatedTask.parentTaskId) {
+    console.log("🔄 Syncing parent:", updatedTask.parentTaskId);
+    await syncParentFromSubtasks(updatedTask.parentTaskId);
   }
 
-  return updatedTask;
-};
+  // 🔗 Dependency resolution
+  if (normalizeStatus(updatedTask.status) === "COMPLETED") {
+    console.log("🔗 Resolving dependencies for:", updatedTask.id);
+    await autoResolveDependentTasks(updatedTask.id);
+  }
 
-
+} catch (err) {
+  console.error("💥 POST-COMMIT ERROR:", err);
+}};
 
 const TERMINAL_STATUSES = [
   "COMPLETED",
