@@ -402,9 +402,12 @@ exports.performTaskAction = async (
 console.log("🔥 ACTION RECEIVED:", action);
 
 try {
-  // 🔥 CREATE SUBTASKS ON ACCEPT
+
+  /* ==========================================
+     1️⃣ CREATE SUBTASKS (ONLY ON ACCEPT)
+  ========================================== */
   if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
-    console.log("🚀 ACCEPT_TASK detected for parent task:", updatedTask.id);
+    console.log("🚀 Creating subtasks for parent:", updatedTask.id);
 
     const parent = await Task.findByPk(updatedTask.id);
 
@@ -413,13 +416,11 @@ try {
       return updatedTask;
     }
 
-    console.log("📦 expectedOutcome:", parent.expectedOutcome);
-
     if (!Array.isArray(parent.expectedOutcome) || parent.expectedOutcome.length === 0) {
       console.log("❌ No expectedOutcome → skipping subtask creation");
     } else {
       for (let i = 0; i < parent.expectedOutcome.length; i++) {
-        console.log("➡️ Creating subtask index:", i);
+        console.log(`➡️ Creating subtask index: ${i}`);
 
         await convertOutcomeToSubtaskInternal(
           parent,
@@ -428,17 +429,53 @@ try {
         );
       }
 
-      console.log("✅ Subtasks creation finished");
+      console.log("✅ Subtasks created successfully");
     }
   }
 
-  // 🔄 Sync parent from subtasks
+  /* ==========================================
+     2️⃣ DOWNWARD PROPAGATION (CRITICAL)
+  ========================================== */
+  if (updatedTask.level === 0) {
+    const subtasks = await Task.findAll({
+      where: { parentTaskId: updatedTask.id },
+    });
+
+    console.log("🔽 Propagating action to subtasks:", action);
+
+    for (const subtask of subtasks) {
+
+      // ACCEPT → ASSIGNED → ACCEPTED
+      if (
+        action === "ACCEPT_TASK" &&
+        subtask.status === "ASSIGNED"
+      ) {
+        subtask.status = "ACCEPTED";
+      }
+
+      // START WORK → move children to IN_PROGRESS
+      if (
+        ["START_WORK", "START"].includes(action) &&
+        ["ASSIGNED", "ACCEPTED"].includes(subtask.status)
+      ) {
+        subtask.status = "IN_PROGRESS";
+      }
+
+      await subtask.save();
+    }
+  }
+
+  /* ==========================================
+     3️⃣ SYNC PARENT FROM SUBTASKS
+  ========================================== */
   if (updatedTask.parentTaskId) {
-    console.log("🔄 Syncing parent:", updatedTask.parentTaskId);
+    console.log("🔄 Syncing parent from subtasks:", updatedTask.parentTaskId);
     await syncParentFromSubtasks(updatedTask.parentTaskId);
   }
 
-  // 🔗 Dependency resolution
+  /* ==========================================
+     4️⃣ DEPENDENCY RESOLUTION
+  ========================================== */
   if (normalizeStatus(updatedTask.status) === "COMPLETED") {
     console.log("🔗 Resolving dependencies for:", updatedTask.id);
     await autoResolveDependentTasks(updatedTask.id);
@@ -446,8 +483,7 @@ try {
 
 } catch (err) {
   console.error("💥 POST-COMMIT ERROR:", err);
-}};
-
+}}
 const TERMINAL_STATUSES = [
   "COMPLETED",
 
