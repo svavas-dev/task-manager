@@ -417,14 +417,14 @@ const TERMINAL_STATUSES = [
 const FIELD_RULES = {
   title: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
   description: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
-  deadline: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
-  startDate: ["ASSIGNED", ],
+  deadline: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION", "REJECTED"],
+  startDate: ["ASSIGNED", "NEGOTIATION", "REJECTED" ],
 
-assigneeIds: ["ASSIGNED", "ACCEPTED", "BLOCKED"],
+assigneeIds: ["ASSIGNED", "ACCEPTED", "REJECTED"],
 
-  csfId: ["ASSIGNED"],
+  csfId: ["ASSIGNED", "ACCEPTED"],
   expectedOutcome: ["ASSIGNED", "ACCEPTED", "IN_PROGRESS", "NEGOTIATION"],
-  acceptanceSLA: ["ASSIGNED"]
+  // acceptanceSLA: ["ASSIGNED"]
 };
 
 exports.editTask = async (taskId, updates, user, token) => {
