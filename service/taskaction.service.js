@@ -71,7 +71,8 @@ if (typeof outcome !== "string") {
     projectId: parent.projectId,
     csfId: parent.csfId,
     creatorId: userId,
-    assigneeIds: [userId],
+   assigneeIds: parent.assigneeIds,
+
     title: outcome,
     description: `Derived from outcome of parent task: ${parent.title}`,
     priority: parent.priority,
@@ -275,6 +276,11 @@ exports.performTaskAction = async (
      DETERMINE NEXT STATUS
   ========================================== */
   const currentStatus = task.status;
+  console.log("🧠 TRANSITION DEBUG:", {
+  currentStatus: task.status,
+  action,
+  role,
+});
   let nextStatus = getNextStatus(currentStatus, action, role);
 
   /* ==========================================
