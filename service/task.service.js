@@ -944,9 +944,6 @@ exports.getUpcomingMilestones = async () => {
    TASK DROPDOWN FOR DEPENDENCY PICKER
    Returns lightweight task list for dropdowns
 ===================================================== */
-
-
-
 exports.getTaskDropdown = async (
   projectId,
   currentTaskId,
@@ -1061,6 +1058,9 @@ exports.getTaskDropdown = async (
 /* =====================================================
    GET PENDING BLOCKERS
 ===================================================== */
+/* =====================================================
+   GET PENDING BLOCKERS
+===================================================== */
 exports.getPendingBlockers = async (
   projectId,
   user,
@@ -1091,12 +1091,30 @@ exports.getPendingBlockers = async (
   return tasks.map(task => ({
     id: task.id,
     title: task.title,
+
     blockerType: task.blockerType,
+
     blockReason: task.blockReason,
+
+    // ✅ DEPENDENCY BLOCKER
     blockedByTaskId: task.blockedByTaskId,
+
+    // ✅ REQUIREMENTS BLOCKER
+    missingRequirements: task.missingRequirements || [],
+
+    // ✅ EXTERNAL BLOCKER
+    externalDependencyName:
+      task.externalDependencyName,
+
+    externalDependencyEta:
+      task.externalDependencyEta,
+
     requestedAt: task.updatedAt,
+
     assigneeIds: task.assigneeIds,
+
     priority: task.priority,
+
     deadline: task.deadline,
   }));
 };
@@ -1134,16 +1152,30 @@ exports.getActiveBlockedTasks = async (
 
   return tasks.map(task => ({
     id: task.id,
+
     title: task.title,
+
     blockerType: task.blockerType,
+
     blockReason: task.blockReason,
+
+    // ✅ DEPENDENCY BLOCKER
     blockedByTaskId: task.blockedByTaskId,
+
+    // ✅ REQUIREMENTS BLOCKER
+    missingRequirements: task.missingRequirements || [],
+
+    // ✅ EXTERNAL BLOCKER
     externalDependencyName:
       task.externalDependencyName,
+
     externalDependencyEta:
       task.externalDependencyEta,
+
     blockedSince: task.updatedAt,
+
     priority: task.priority,
+
     deadline: task.deadline,
   }));
 };
