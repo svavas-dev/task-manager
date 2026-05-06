@@ -9,16 +9,13 @@ const pisService = require("./external/pis.service");
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
 const convertOutcomeToSubtaskInternal = async (parent, index, userId, transaction = null) => {
-  console.log("👉 [convert] START for index:", index, "task:", parent.id);
 
   if (!parent.expectedOutcome || !Array.isArray(parent.expectedOutcome)) {
-    console.log("❌ [convert] expectedOutcome missing or invalid");
     return;
   }
 
  let outcome = parent.expectedOutcome[index];
 
-// 🔥 flatten if nested
 if (Array.isArray(outcome)) {
   console.log("⚠️ [convert] outcome is array, flattening:", outcome);
   outcome = outcome[0]; // or outcome.join(", ")
@@ -26,12 +23,12 @@ if (Array.isArray(outcome)) {
 
 // 🔒 final safety
 if (typeof outcome !== "string") {
-  console.log("❌ [convert] invalid outcome type:", outcome);
+  console.log(" [convert] invalid outcome type:", outcome);
   return;
 }
 
   if (!outcome) {
-    console.log("⚠️ [convert] No outcome at index:", index);
+    console.log("[convert] No outcome at index:", index);
     return;
   }
 
@@ -44,7 +41,7 @@ if (typeof outcome !== "string") {
   });
 
   if (exists) {
-    console.log("⚠️ [convert] Subtask already exists for index:", index);
+    console.log("[convert] Subtask already exists for index:", index);
     return;
   }
 
@@ -61,7 +58,7 @@ if (typeof outcome !== "string") {
     subtaskStatus = "ASSIGNED";
   }
 
-  console.log("✅ [convert] Creating subtask:", {
+  console.log("[convert] Creating subtask:", {
     parentId: parent.id,
     index,
     status: subtaskStatus,
@@ -83,7 +80,7 @@ if (typeof outcome !== "string") {
     status: subtaskStatus, // ✅ FIXED
   }, { transaction });
 
-  console.log("🎉 [convert] Subtask CREATED for index:", index);
+ 
 };
 const syncChildrenFromParent = async (parentId) => {
   const parent = await Task.findByPk(parentId);
@@ -183,7 +180,7 @@ const getRoleSafe = async (projectId, userId, token) => {
   try {
     const roleData = await pisService.getUserRoleInProject(projectId, token);
 
-    console.log("🔎 ROLE DATA FROM PIS:", roleData);
+   
 
     const projectRole = roleData?.projectRole;
 
@@ -201,13 +198,8 @@ const getRoleSafe = async (projectId, userId, token) => {
 /* =====================================================
    PERFORM TASK ACTION (MAIN ENGINE)
 ===================================================== */
-
-
-
 const { logTaskActivity } = require("../utils/activity.logger");
-
 const normalizeStatus = (status) => String(status).toUpperCase();
-
 exports.performTaskAction = async (
   taskId,
   action,
@@ -276,7 +268,7 @@ exports.performTaskAction = async (
      DETERMINE NEXT STATUS
   ========================================== */
   const currentStatus = task.status;
-  console.log("🧠 TRANSITION DEBUG:", {
+  console.log("TRANSITION DEBUG:", {
   currentStatus: task.status,
   action,
   role,
@@ -399,28 +391,26 @@ exports.performTaskAction = async (
    POST COMMIT
 ========================================== */
 
-console.log("🔥 ACTION RECEIVED:", action);
-
 try {
 
   /* ==========================================
      1️⃣ CREATE SUBTASKS (ONLY ON ACCEPT)
   ========================================== */
   if (action === "ACCEPT_TASK" && updatedTask.level === 0) {
-    console.log("🚀 Creating subtasks for parent:", updatedTask.id);
+    console.log("Creating subtasks for parent:", updatedTask.id);
 
     const parent = await Task.findByPk(updatedTask.id);
 
     if (!parent) {
-      console.log("❌ Parent not found after update");
+      console.log(" Parent not found after update");
       return updatedTask;
     }
 
     if (!Array.isArray(parent.expectedOutcome) || parent.expectedOutcome.length === 0) {
-      console.log("❌ No expectedOutcome → skipping subtask creation");
+      console.log(" No expectedOutcome → skipping subtask creation");
     } else {
       for (let i = 0; i < parent.expectedOutcome.length; i++) {
-        console.log(`➡️ Creating subtask index: ${i}`);
+        console.log(`Creating subtask index: ${i}`);
 
         await convertOutcomeToSubtaskInternal(
           parent,
@@ -429,7 +419,7 @@ try {
         );
       }
 
-      console.log("✅ Subtasks created successfully");
+      console.log("Subtasks created successfully");
     }
   }
 
@@ -441,7 +431,6 @@ try {
       where: { parentTaskId: updatedTask.id },
     });
 
-    console.log("🔽 Propagating action to subtasks:", action);
 
     for (const subtask of subtasks) {
 
@@ -482,7 +471,7 @@ try {
   }
 
 } catch (err) {
-  console.error("💥 POST-COMMIT ERROR:", err);
+  console.error("POST-COMMIT ERROR:", err);
 }}
 const TERMINAL_STATUSES = [
   "COMPLETED",
