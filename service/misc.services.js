@@ -68,7 +68,7 @@ exports.getComments = async (taskId) => {
 
 
 
-const { resolveUserNames } = require("../utils/user.utils");
+const { resolveUserNames } = require("../utils/userResolver");
 
 exports.getTaskHistory = async (taskId, token) => {
 
