@@ -895,7 +895,7 @@ exports.applyActionEffects = async (task, action, payload, user) => {
   }
 };
 
-exports.getUpcomingMilestones = async () => {
+exports.getUpcomingMilestones = async (projectId) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -904,16 +904,23 @@ exports.getUpcomingMilestones = async () => {
 
   const tasks = await Task.findAll({
     where: {
+      projectId, // ✅ IMPORTANT
+
       deadline: {
         [Op.between]: [today, fiveDaysLater],
       },
-      parentTaskId: null, // optional: exclude subtasks
+
+      parentTaskId: null,
+
       status: {
         [Op.notIn]: ["COMPLETED", "FAILED", "MISSED"],
       },
     },
+
     attributes: ["id", "title", "deadline"],
+
     order: [["deadline", "ASC"]],
+
     raw: true,
   });
 
@@ -922,7 +929,10 @@ exports.getUpcomingMilestones = async () => {
     deadline.setHours(0, 0, 0, 0);
 
     const diffTime = deadline - today;
-    const daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    const daysLeft = Math.ceil(
+      diffTime / (1000 * 60 * 60 * 24)
+    );
 
     let status = "on_track";
 
@@ -933,7 +943,7 @@ exports.getUpcomingMilestones = async () => {
     return {
       id: task.id,
       title: task.title,
-      dueDate: task.deadline, // 👈 send as dueDate to frontend if you want
+      dueDate: task.deadline,
       daysLeft,
       status,
     };
