@@ -54,7 +54,7 @@ router.get("/projects/:projectId/task-trend",
   taskController.getProjectTaskTrend
 )
 
-router.get("/upcoming", authMiddleware, taskController.getUpcomingMilestones);
+router.get("/upcoming/:projectId", authMiddleware, taskController.getUpcomingMilestones);
 
 
 router.get(

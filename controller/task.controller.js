@@ -398,10 +398,14 @@ exports.getProjectTaskTrend = async (req, res) => {
   }
 };
 
-
 exports.getUpcomingMilestones = async (req, res) => {
   try {
-    const milestones = await taskService.getUpcomingMilestones();
+    const { projectId } = req.params;
+
+    const milestones =
+      await taskService.getUpcomingMilestones(
+        projectId
+      );
 
     return res.status(200).json({
       success: true,
@@ -409,7 +413,10 @@ exports.getUpcomingMilestones = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("GET UPCOMING MILESTONES ERROR:", error);
+    console.error(
+      "GET UPCOMING MILESTONES ERROR:",
+      error
+    );
 
     return res.status(500).json({
       success: false,
@@ -417,7 +424,6 @@ exports.getUpcomingMilestones = async (req, res) => {
     });
   }
 };
-
 
 
 exports.editTask = async (req, res) => {
