@@ -73,7 +73,7 @@ exports.getComments = async (req, res) => {
 // 🧾 History
 exports.getTaskHistory = async (req, res) => {
   try {
-    const history = await miscService.getTaskHistory(req.params.taskId);
+    const history = await miscService.getTaskHistory(req.params.taskId, req.token);
     res.json(history);
   } catch (err) {
     res.status(400).json({ message: err.message });

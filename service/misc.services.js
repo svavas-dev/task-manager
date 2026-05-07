@@ -68,11 +68,24 @@ exports.getComments = async (taskId) => {
 
 
 
-exports.getTaskHistory = async (taskId) => {
-  return await TaskVersion.findAll({
+const { resolveUserNames } = require("../utils/user.utils");
+
+exports.getTaskHistory = async (taskId, token) => {
+
+  const history = await TaskVersion.findAll({
     where: { taskId },
     order: [["versionNumber", "DESC"]],
+    raw: true,
   });
+
+  const resolvedHistory =
+    await resolveUserNames(
+      history,
+      "createdBy",
+      token
+    );
+
+  return resolvedHistory;
 };
 
 
