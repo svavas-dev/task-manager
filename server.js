@@ -4,7 +4,8 @@ const cors = require("cors");
 
 const { sequelize } = require("./models");
 const taskRoutes = require("./routes/taskroutes");
-
+const analyticsRoutes = require("./routes/analytics.routes");
+console.log("✅ ANALYTICS MOUNTED");
 const app = express();
 
 // Middleware
@@ -14,7 +15,7 @@ require("./cron/deadline.cron");
 
 // Routes
 app.use("/api/tasks", taskRoutes);
-
+app.use("/api/analytics", analyticsRoutes);
 app.get("/", (req, res) => {
   res.send("TMS is running...");
 });

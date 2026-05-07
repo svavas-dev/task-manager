@@ -48,6 +48,31 @@ const Task = sequelize.define("Task", {
     allowNull: false,
   },
 
+  previousStatus: {
+  type: DataTypes.STRING,
+  allowNull: true,
+},
+
+pauseReasonType: {
+  type: DataTypes.STRING,
+  allowNull: true,
+},
+
+pauseReasonCode: {
+  type: DataTypes.STRING,
+  allowNull: true,
+},
+
+pausedAt: {
+  type: DataTypes.DATE,
+  allowNull: true,
+},
+
+resumedAt: {
+  type: DataTypes.DATE,
+  allowNull: true,
+},
+
  status: {
   type: DataTypes.ENUM(
     "ASSIGNED",
