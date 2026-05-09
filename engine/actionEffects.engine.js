@@ -73,41 +73,117 @@ exports.applyActionEffects = async (
     /* =====================================================
        🔁 REJECT WORK
     ===================================================== */
-    case "REJECT_WORK": {
+  case "REJECT_WORK": {
 
-      if (!payload?.reason?.trim())
-        throw new Error("Rejection reason is mandatory");
+  /* ============================================
+     ONLY LEADER CAN REJECT
+  ============================================ */
 
-      const latestSubmission = await TaskSubmission.findOne({
-        where: { taskId: task.id, status: "PENDING" },
-        order: [["versionNumber", "DESC"]],
-        transaction,
-      });
+  if (role !== "LEADER") {
+    throw new Error("Only leaders can reject work");
+  }
 
-      if (!latestSubmission)
-        throw new Error("No pending submission found");
+  const {
+    subtaskId,
+    reason,
+    description,
+  } = payload || {};
 
-      latestSubmission.status = "REJECTED";
-      latestSubmission.reviewedBy = user.id;
-      latestSubmission.reviewComment = payload.reason.trim();
-      latestSubmission.reviewedAt = new Date();
+  if (!subtaskId) {
+    throw new Error("Subtask ID is required");
+  }
 
-      await latestSubmission.save({ transaction });
+  if (!reason?.trim()) {
+    throw new Error("Rework reason is required");
+  }
 
-      await logTaskActivity({
-        entity: task,
-        actionType: "WORK_REJECTED",
-        user,
-        previousState,
-        metadata: {
-          message: `rejected submission for ${task.level === 0 ? "task" : "subtask"} "${task.title}"`,
-          reason: payload.reason.trim(),
-        },
-        transaction,
-      });
+  /* ============================================
+     FIND SUBTASK
+  ============================================ */
 
-      break;
-    }
+  const subtask = await Task.findByPk(subtaskId);
+
+  if (!subtask) {
+    throw new Error("Subtask not found");
+  }
+
+  /* ============================================
+     VERIFY SUBTASK BELONGS TO PARENT TASK
+  ============================================ */
+
+  if (subtask.parentTaskId !== task.id) {
+    throw new Error(
+      "Selected subtask does not belong to this task"
+    );
+  }
+
+  /* ============================================
+     MARK SUBTASK FOR REWORK
+  ============================================ */
+
+  subtask.needsRework = true;
+
+  subtask.reworkReason =
+    description?.trim() || reason.trim();
+
+  subtask.reworkRequestedAt = new Date();
+
+  await subtask.save();
+
+  /* ============================================
+     REJECT LATEST PENDING SUBMISSION
+  ============================================ */
+
+  const latestSubmission =
+    await TaskSubmission.findOne({
+      where: {
+        taskId: subtask.id,
+        status: "PENDING",
+      },
+
+      order: [["createdAt", "DESC"]],
+    });
+
+  if (latestSubmission) {
+
+    latestSubmission.status = "REJECTED";
+
+    latestSubmission.reviewComment =
+      description?.trim() || reason.trim();
+
+    latestSubmission.reviewedBy = user.id;
+
+    latestSubmission.reviewedAt = new Date();
+
+    await latestSubmission.save();
+  }
+
+  /* ============================================
+     MOVE PARENT TASK BACK TO IN_PROGRESS
+  ============================================ */
+
+  task.status = "IN_PROGRESS";
+
+  /* ============================================
+     ACTIVITY LOG
+  ============================================ */
+
+  await createTaskActivity({
+    taskId: task.id,
+
+    action: "WORK_REJECTED",
+
+    performedBy: user.id,
+
+    details: {
+      subtaskId: subtask.id,
+      subtaskTitle: subtask.title,
+      reason,
+    },
+  });
+
+  break;
+}
 
     /* =====================================================
        🤝 NEGOTIATE

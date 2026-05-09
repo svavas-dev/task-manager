@@ -274,7 +274,21 @@ exports.performTaskAction = async (
   role,
 });
   let nextStatus = getNextStatus(currentStatus, action, role);
+if (action === "REJECT_WORK") {
 
+  const {
+    subtaskId,
+    reason,
+  } = payload || {};
+
+  if (!subtaskId) {
+    throw new Error("subtaskId is required");
+  }
+
+  if (!reason?.trim()) {
+    throw new Error("Rework reason is required");
+  }
+}
   /* ==========================================
      RESOLVE PREVIOUS STATE
   ========================================== */
