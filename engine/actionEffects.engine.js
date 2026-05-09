@@ -73,19 +73,11 @@ exports.applyActionEffects = async (
     /* =====================================================
        🔁 REJECT WORK
     ===================================================== */
-  case "REJECT_WORK": {
-
-  /* ============================================
-     ONLY LEADER CAN REJECT
-  ============================================ */
-
-  if (role !== "LEADER") {
-    throw new Error("Only leaders can reject work");
-  }
+case "REJECT_WORK": {
 
   const {
     subtaskId,
-    reason,
+    reworkReason,
     description,
   } = payload || {};
 
@@ -93,7 +85,7 @@ exports.applyActionEffects = async (
     throw new Error("Subtask ID is required");
   }
 
-  if (!reason?.trim()) {
+  if (!reworkReason?.trim()) {
     throw new Error("Rework reason is required");
   }
 
@@ -101,7 +93,10 @@ exports.applyActionEffects = async (
      FIND SUBTASK
   ============================================ */
 
-  const subtask = await Task.findByPk(subtaskId);
+  const subtask = await Task.findByPk(
+    subtaskId,
+    { transaction }
+  );
 
   if (!subtask) {
     throw new Error("Subtask not found");
@@ -121,14 +116,16 @@ exports.applyActionEffects = async (
      MARK SUBTASK FOR REWORK
   ============================================ */
 
+  subtask.status = "IN_PROGRESS";
+
   subtask.needsRework = true;
 
   subtask.reworkReason =
-    description?.trim() || reason.trim();
+    description?.trim() || reworkReason.trim();
 
   subtask.reworkRequestedAt = new Date();
 
-  await subtask.save();
+  await subtask.save({ transaction });
 
   /* ============================================
      REJECT LATEST PENDING SUBMISSION
@@ -140,8 +137,8 @@ exports.applyActionEffects = async (
         taskId: subtask.id,
         status: "PENDING",
       },
-
       order: [["createdAt", "DESC"]],
+      transaction,
     });
 
   if (latestSubmission) {
@@ -149,13 +146,13 @@ exports.applyActionEffects = async (
     latestSubmission.status = "REJECTED";
 
     latestSubmission.reviewComment =
-      description?.trim() || reason.trim();
+      description?.trim() || reworkReason.trim();
 
     latestSubmission.reviewedBy = user.id;
 
     latestSubmission.reviewedAt = new Date();
 
-    await latestSubmission.save();
+    await latestSubmission.save({ transaction });
   }
 
   /* ============================================
@@ -168,18 +165,17 @@ exports.applyActionEffects = async (
      ACTIVITY LOG
   ============================================ */
 
-  await createTaskActivity({
-    taskId: task.id,
-
-    action: "WORK_REJECTED",
-
-    performedBy: user.id,
-
-    details: {
+  await logTaskActivity({
+    entity: task,
+    actionType: "WORK_REJECTED",
+    user,
+    previousState,
+    metadata: {
       subtaskId: subtask.id,
       subtaskTitle: subtask.title,
-      reason,
+      reworkReason,
     },
+    transaction,
   });
 
   break;
