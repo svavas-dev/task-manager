@@ -578,7 +578,7 @@ exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
    GET SUBTASKS
 =============================================== */
 exports.getSubtasks = async (taskId, user, token) => {
-  console.log("GET SUBTASKS SERVICE");
+
 
   const subtasks = await Task.findAll({
     where: { parentTaskId: taskId },
