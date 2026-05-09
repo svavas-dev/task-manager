@@ -133,7 +133,7 @@ exports.autoStartTasks = async () => {
           },
           status: {
             [Op.in]: [
-              "ASSIGNED",
+             
               "ACCEPTED",
             ],
           },
