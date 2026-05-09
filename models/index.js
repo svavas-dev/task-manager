@@ -5,21 +5,39 @@ const TaskVersion = require("./taskversion");
 const TaskComment = require("./taskComment");
 const TaskAttachment = require("./taskAttachement");
 const TaskSubmission = require("./tasksubmission");
-const TaskActivity= require("./task_activities")
+const TaskActivity = require("./task_activities");
 
 // ================= TASK RELATIONS =================
 
 // 🔹 Versions (history)
-Task.hasMany(TaskVersion, { foreignKey: "taskId", as: "versions" });
-TaskVersion.belongsTo(Task, { foreignKey: "taskId" });
+Task.hasMany(TaskVersion, {
+  foreignKey: "taskId",
+  as: "versions",
+});
+
+TaskVersion.belongsTo(Task, {
+  foreignKey: "taskId",
+});
 
 // 🔹 Comments
-Task.hasMany(TaskComment, { foreignKey: "taskId", as: "comments" });
-TaskComment.belongsTo(Task, { foreignKey: "taskId" });
+Task.hasMany(TaskComment, {
+  foreignKey: "taskId",
+  as: "comments",
+});
 
-// 🔹 Attachments
-Task.hasMany(TaskAttachment, { foreignKey: "taskId", as: "attachments" });
-TaskAttachment.belongsTo(Task, { foreignKey: "taskId" });
+TaskComment.belongsTo(Task, {
+  foreignKey: "taskId",
+});
+
+// 🔹 Task Attachments
+Task.hasMany(TaskAttachment, {
+  foreignKey: "taskId",
+  as: "taskAttachments",
+});
+
+TaskAttachment.belongsTo(Task, {
+  foreignKey: "taskId",
+});
 
 // 🔥 SELF RELATION (Parent Task → Subtasks)
 Task.hasMany(Task, {
@@ -31,12 +49,27 @@ Task.belongsTo(Task, {
   as: "parentTask",
   foreignKey: "parentTaskId",
 });
-Task.hasMany(TaskSubmission, { foreignKey: "taskId", as: "submissions" });
-TaskSubmission.belongsTo(Task, { foreignKey: "taskId" });
 
-// Submission ↔ Attachments
-TaskSubmission.hasMany(TaskAttachment, { foreignKey: "submissionId", as: "attachments" });
-TaskAttachment.belongsTo(TaskSubmission, { foreignKey: "submissionId" });
+// 🔹 Task ↔ Submissions
+Task.hasMany(TaskSubmission, {
+  foreignKey: "taskId",
+  as: "submissions",
+});
+
+TaskSubmission.belongsTo(Task, {
+  foreignKey: "taskId",
+});
+
+// 🔹 Submission ↔ Attachments
+TaskSubmission.hasMany(TaskAttachment, {
+  foreignKey: "submissionId",
+  as: "submissionAttachments",
+});
+
+TaskAttachment.belongsTo(TaskSubmission, {
+  foreignKey: "submissionId",
+});
+
 module.exports = {
   sequelize,
   Task,
@@ -44,6 +77,5 @@ module.exports = {
   TaskComment,
   TaskAttachment,
   TaskSubmission,
-  TaskActivity
- 
+  TaskActivity,
 };

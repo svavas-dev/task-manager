@@ -278,13 +278,17 @@ exports.getTaskSubmissions = async (req, res) => {
       attributes: ["id", "title"],
     });
 
-    const subtaskIds = subtasks.map(st => st.id);
+    const subtaskIds = subtasks.map((st) => st.id);
 
     console.log("🧩 Subtasks Found:", subtaskIds.length);
 
     if (subtaskIds.length === 0) {
       console.log("⚠️ No subtasks found.");
-      return res.json({ success: true, data: [] });
+
+      return res.json({
+        success: true,
+        data: [],
+      });
     }
 
     // 2️⃣ Fetch submissions of those subtasks
@@ -294,12 +298,14 @@ exports.getTaskSubmissions = async (req, res) => {
           [Op.in]: subtaskIds,
         },
       },
+
       include: [
         {
           model: TaskAttachment,
-          as: "attachments",
+          as: "submissionAttachments",
         },
       ],
+
       order: [["createdAt", "DESC"]],
     });
 
@@ -311,10 +317,15 @@ exports.getTaskSubmissions = async (req, res) => {
     });
 
   } catch (err) {
-    console.error("💥 Submission fetch error:", err);
-    res.status(500).json({
+    console.error("\n💥 Submission fetch error:");
+    console.error(err);
+    console.error("MESSAGE:", err.message);
+    console.error("STACK:", err.stack);
+
+    return res.status(500).json({
       success: false,
       message: "Failed to fetch submissions",
+      error: err.message,
     });
   }
 };
