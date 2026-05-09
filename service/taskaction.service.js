@@ -4,9 +4,7 @@ const { getNextStatus } = require("../engine/workflow.engine");
 const { applyActionEffects } = require("../engine/actionEffects.engine");
 const sequelize = require("../config/db")
 const pisService = require("./external/pis.service");
-const {
-  autoResolveDependentTasks,
-} = require("./block.automation.service");
+
 /* =====================================================
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */
@@ -481,10 +479,21 @@ try {
   /* ==========================================
      4️⃣ DEPENDENCY RESOLUTION
   ========================================== */
-  if (normalizeStatus(updatedTask.status) === "COMPLETED") {
-    console.log("🔗 Resolving dependencies for:", updatedTask.id);
-    await autoResolveDependentTasks(updatedTask.id);
-  }
+if (normalizeStatus(updatedTask.status) === "COMPLETED") {
+
+  console.log(
+    "🔗 Resolving dependencies for:",
+    updatedTask.id
+  );
+
+  const {
+    autoResolveDependentTasks,
+  } = require("./block.automation.service");
+
+  await autoResolveDependentTasks(
+    updatedTask.id
+  );
+}
 
 } catch (err) {
   console.error("POST-COMMIT ERROR:", err);
