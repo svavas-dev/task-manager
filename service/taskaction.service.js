@@ -4,7 +4,9 @@ const { getNextStatus } = require("../engine/workflow.engine");
 const { applyActionEffects } = require("../engine/actionEffects.engine");
 const sequelize = require("../config/db")
 const pisService = require("./external/pis.service");
-
+const {
+  autoResolveDependentTasks,
+} = require("./block.automation.service");
 /* =====================================================
    AUTO OUTCOME → SUBTASK CREATOR
 ===================================================== */

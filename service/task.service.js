@@ -585,7 +585,7 @@ exports.getSubtasks = async (taskId, user, token) => {
     raw: true,
   });
 
-  console.log("DB Subtasks Found:", subtasks.length);
+
 
   return subtasks.map(st => ({
     id: st.id,
