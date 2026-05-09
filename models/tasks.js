@@ -165,6 +165,20 @@ missingRequirements: DataTypes.JSON,
 externalDependencyName: DataTypes.STRING,
 externalDependencyEta: DataTypes.DATE,
 blockReason: DataTypes.TEXT,
+needsRework: {
+  type: DataTypes.BOOLEAN,
+  defaultValue: false,
+},
+
+reworkReason: {
+  type: DataTypes.TEXT,
+  allowNull: true,
+},
+
+reworkRequestedAt: {
+  type: DataTypes.DATE,
+  allowNull: true,
+},
 },
  {
   tableName: "tasks",
