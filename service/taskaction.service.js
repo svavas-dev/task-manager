@@ -278,14 +278,14 @@ if (action === "REJECT_WORK") {
 
   const {
     subtaskId,
-    reason,
+    reworkReason,
   } = payload || {};
 
   if (!subtaskId) {
     throw new Error("subtaskId is required");
   }
 
-  if (!reason?.trim()) {
+  if (!reworkReason?.trim()) {
     throw new Error("Rework reason is required");
   }
 }
