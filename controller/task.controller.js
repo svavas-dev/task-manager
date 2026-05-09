@@ -29,12 +29,6 @@ exports.createTask = async (req, res) => {
 // controllers/task.controller.js
 
 exports.getAllTasks = async (req, res) => {
-  console.log("\n================ CONTROLLER: getAllTasks ================");
-  console.log("➡️ Incoming request");
-  console.log("📌 Params.projectId:", req.params.projectId);
-  console.log("👤 req.user:", req.user);
-  console.log("🔑 req.token exists:", !!req.token);
-
   try {
     const tasks = await taskService.getAllProjectTasks(
       req.params.projectId,
@@ -42,36 +36,20 @@ exports.getAllTasks = async (req, res) => {
       req.token
     );
 
-    const responsePayload = { success: true, data: tasks };
-
-    console.log("📤 Sending response to frontend:");
-    console.log("Status: 200");
-    console.log("📦 Payload structure:", {
-      success: responsePayload.success,
-      dataType: Array.isArray(tasks) ? "Array" : typeof tasks,
-      dataLength: tasks?.length || 0
+    return res.status(200).json({
+      success: true,
+      data: tasks,
     });
-
-    res.json(responsePayload);
 
   } catch (err) {
     console.error("💥 CONTROLLER ERROR:", err.message);
 
-    const errorPayload = {
+    return res.status(err.statusCode || 500).json({
       success: false,
-      message: err.message
-    };
-
-    console.log("📤 Sending ERROR response:");
-    console.log("Status:", err.statusCode || 500);
-    console.log("Payload:", errorPayload);
-
-    res.status(err.statusCode || 500).json(errorPayload);
+      message: err.message,
+    });
   }
-
-  console.log("================ END CONTROLLER =================\n");
 };
-
 exports.getMyTasks = async (req, res) => {
   try {
     const tasks = await taskService.getMyAssignedTasks(
@@ -79,11 +57,11 @@ exports.getMyTasks = async (req, res) => {
       req.user,
       req.token
     );
-    res.json({ success: true, data: tasks });
+    return res.status(200).json({ success: true, data: tasks });
   } catch (err) {
-  console.error("💥 FULL ERROR:", err);
-  res.status(500).json({ success: false, message: err.message });
-}
+    console.error("💥 FULL ERROR:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
 
 };
 exports.getMypersonalTasks = async (req, res) => {
@@ -92,10 +70,10 @@ exports.getMypersonalTasks = async (req, res) => {
       req.user,
       req.token
     );
-    res.json({ success: true, data: tasks });
+    return res.status(200).json({ success: true, data: tasks });
   } catch (err) {
   console.error("💥 FULL ERROR:", err);
-  res.status(500).json({ success: false, message: err.message });
+  return res.status(500).json({ success: false, message: err.message });
 }
 
 };
