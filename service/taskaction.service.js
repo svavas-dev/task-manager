@@ -278,15 +278,25 @@ if (action === "REJECT_WORK") {
 
   const {
     subtaskId,
+    subtaskIds,
     reworkReason,
   } = payload || {};
 
-  if (!subtaskId) {
-    throw new Error("subtaskId is required");
+  const hasSubtask =
+    !!subtaskId ||
+    (Array.isArray(subtaskIds) &&
+      subtaskIds.length > 0);
+
+  if (!hasSubtask) {
+    throw new Error(
+      "At least one subtask is required"
+    );
   }
 
   if (!reworkReason?.trim()) {
-    throw new Error("Rework reason is required");
+    throw new Error(
+      "Rework reason is required"
+    );
   }
 }
   /* ==========================================

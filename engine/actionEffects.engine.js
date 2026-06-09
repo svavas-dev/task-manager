@@ -77,93 +77,99 @@ case "REJECT_WORK": {
 
   const {
     subtaskId,
+    subtaskIds,
     reworkReason,
     description,
   } = payload || {};
 
-  if (!subtaskId) {
-    throw new Error("Subtask ID is required");
+  const targetSubtaskIds =
+    Array.isArray(subtaskIds) && subtaskIds.length
+      ? subtaskIds
+      : subtaskId
+      ? [subtaskId]
+      : [];
+
+  if (!targetSubtaskIds.length) {
+    throw new Error(
+      "At least one subtask ID is required"
+    );
   }
 
   if (!reworkReason?.trim()) {
     throw new Error("Rework reason is required");
   }
 
-  /* ============================================
-     FIND SUBTASK
-  ============================================ */
+  const processedSubtasks = [];
 
-  const subtask = await Task.findByPk(
-    subtaskId,
-    { transaction }
-  );
+  for (const currentSubtaskId of targetSubtaskIds) {
 
-  if (!subtask) {
-    throw new Error("Subtask not found");
-  }
-
-  /* ============================================
-     VERIFY SUBTASK BELONGS TO PARENT TASK
-  ============================================ */
-
-  if (subtask.parentTaskId !== task.id) {
-    throw new Error(
-      "Selected subtask does not belong to this task"
+    const subtask = await Task.findByPk(
+      currentSubtaskId,
+      { transaction }
     );
-  }
 
-  /* ============================================
-     MARK SUBTASK FOR REWORK
-  ============================================ */
+    if (!subtask) {
+      throw new Error(
+        `Subtask ${currentSubtaskId} not found`
+      );
+    }
 
-  subtask.status = "IN_PROGRESS";
+    if (subtask.parentTaskId !== task.id) {
+      throw new Error(
+        `Subtask ${currentSubtaskId} does not belong to this task`
+      );
+    }
 
-  subtask.needsRework = true;
+    subtask.status = "IN_PROGRESS";
 
-  subtask.reworkReason =
-    description?.trim() || reworkReason.trim();
+    subtask.needsRework = true;
 
-  subtask.reworkRequestedAt = new Date();
+    subtask.reworkReason =
+      description?.trim() ||
+      reworkReason.trim();
 
-  await subtask.save({ transaction });
+    subtask.reworkRequestedAt =
+      new Date();
 
-  /* ============================================
-     REJECT LATEST PENDING SUBMISSION
-  ============================================ */
+    await subtask.save({ transaction });
 
-  const latestSubmission =
-    await TaskSubmission.findOne({
-      where: {
-        taskId: subtask.id,
-        status: "PENDING",
-      },
-      order: [["createdAt", "DESC"]],
-      transaction,
+    const latestSubmission =
+      await TaskSubmission.findOne({
+        where: {
+          taskId: subtask.id,
+          status: "PENDING",
+        },
+        order: [["createdAt", "DESC"]],
+        transaction,
+      });
+
+    if (latestSubmission) {
+
+      latestSubmission.status =
+        "REJECTED";
+
+      latestSubmission.reviewComment =
+        description?.trim() ||
+        reworkReason.trim();
+
+      latestSubmission.reviewedBy =
+        user.id;
+
+      latestSubmission.reviewedAt =
+        new Date();
+
+      await latestSubmission.save({
+        transaction,
+      });
+    }
+
+    processedSubtasks.push({
+      id: subtask.id,
+      title: subtask.title,
     });
-
-  if (latestSubmission) {
-
-    latestSubmission.status = "REJECTED";
-
-    latestSubmission.reviewComment =
-      description?.trim() || reworkReason.trim();
-
-    latestSubmission.reviewedBy = user.id;
-
-    latestSubmission.reviewedAt = new Date();
-
-    await latestSubmission.save({ transaction });
   }
-
-  /* ============================================
-     MOVE PARENT TASK BACK TO IN_PROGRESS
-  ============================================ */
 
   task.status = "IN_PROGRESS";
-
-  /* ============================================
-     ACTIVITY LOG
-  ============================================ */
 
   await logTaskActivity({
     entity: task,
@@ -171,8 +177,10 @@ case "REJECT_WORK": {
     user,
     previousState,
     metadata: {
-      subtaskId: subtask.id,
-      subtaskTitle: subtask.title,
+      subtaskIds: processedSubtasks.map(
+        s => s.id
+      ),
+      subtasks: processedSubtasks,
       reworkReason,
     },
     transaction,
