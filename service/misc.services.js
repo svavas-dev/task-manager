@@ -1,4 +1,6 @@
-const { TaskAttachment, TaskComment, TaskVersion, TaskActivity } = require("../models");
+const { TaskAttachment, TaskComment, TaskVersion, TaskActivity, TaskSubmission } = require("../models");
+const fs = require("fs");
+
 
 exports.uploadAttachment = async (taskId, file, user) => {
   return await TaskAttachment.create({
@@ -40,6 +42,65 @@ exports.getAttachments = async (taskId, user, token) => {
   }));
 };
 
+exports.downloadAttachment = async (
+  taskId,
+  fileId,
+  user
+) => {
+
+  const attachment = await TaskAttachment.findOne({
+    where: {
+      id: fileId,
+      taskId,
+    },
+  });
+
+  if (!attachment) {
+    throw new Error("Attachment not found");
+  }
+
+  if (!fs.existsSync(attachment.fileUrl)) {
+    throw new Error("File not found on server");
+  }
+
+  return attachment;
+};
+
+exports.downloadSubmission = async (
+  taskId,
+  submissionId,
+  user
+) => {
+
+  const submission = await TaskSubmission.findOne({
+    where: {
+      id: submissionId,
+      taskId,
+    },
+  });
+
+  if (!submission) {
+    throw new Error("Submission not found");
+  }
+
+  const attachment = await TaskAttachment.findOne({
+    where: {
+      submissionId: submission.id,
+    },
+  });
+
+  if (!attachment) {
+    throw new Error(
+      "No attachment found for this submission"
+    );
+  }
+
+  if (!fs.existsSync(attachment.fileUrl)) {
+    throw new Error("File not found on server");
+  }
+
+  return attachment;
+};
 
 exports.deleteAttachment = async (taskId, fileId, user) => {
   const file = await TaskAttachment.findByPk(fileId);

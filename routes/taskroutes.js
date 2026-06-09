@@ -36,9 +36,39 @@ router.get("/:taskId/subtasks", authMiddleware, taskController.getSubtasks);
 router.get("/:taskId/outcomes/status", authMiddleware, taskController.getOutcomeStatus);
 
 // ATTACHMENTS
-router.post("/:taskId/attachments", authMiddleware, upload.single("file"), misc.uploadAttachment);
-router.get("/:taskId/attachments", authMiddleware, misc.getAttachments);
-router.delete("/:taskId/attachments/:fileId", authMiddleware, misc.deleteAttachment);
+// ATTACHMENTS
+router.post(
+  "/:taskId/attachments",
+  authMiddleware,
+  upload.single("file"),
+  misc.uploadAttachment
+);
+
+router.get(
+  "/:taskId/attachments",
+  authMiddleware,
+  misc.getAttachments
+);
+
+// NEW - download attachment
+router.get(
+  "/:taskId/attachments/:fileId/download",
+  authMiddleware,
+  misc.downloadAttachment
+);
+
+router.delete(
+  "/:taskId/attachments/:fileId",
+  authMiddleware,
+  misc.deleteAttachment
+);
+
+// NEW - download submission file
+router.get(
+  "/:taskId/submissions/:submissionId/download",
+  authMiddleware,
+  misc.downloadSubmission
+);
 
 // COMMENTS
 router.post("/:taskId/comments", authMiddleware, misc.addComment);

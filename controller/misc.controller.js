@@ -31,6 +31,51 @@ exports.getAttachments = async (req, res) => {
   }
 };
 
+const path = require("path");
+
+exports.downloadAttachment = async (req, res) => {
+  try {
+
+    const attachment =
+      await miscService.downloadAttachment(
+        req.params.taskId,
+        req.params.fileId,
+        req.user
+      );
+
+    return res.download(
+      path.resolve(attachment.fileUrl),
+      attachment.fileName
+    );
+
+  } catch (err) {
+    return res.status(400).json({
+      message: err.message,
+    });
+  }
+};
+
+exports.downloadSubmission = async (req, res) => {
+  try {
+
+    const attachment =
+      await miscService.downloadSubmission(
+        req.params.taskId,
+        req.params.submissionId,
+        req.user
+      );
+
+    return res.download(
+      path.resolve(attachment.fileUrl),
+      attachment.fileName
+    );
+
+  } catch (err) {
+    return res.status(400).json({
+      message: err.message,
+    });
+  }
+};
 
 // 📎 Delete attachment
 exports.deleteAttachment = async (req, res) => {
