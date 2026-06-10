@@ -273,7 +273,12 @@ exports.performTaskAction = async (
   action,
   role,
 });
-  let nextStatus = getNextStatus(currentStatus, action, role);
+ let nextStatus = getNextStatus(
+  currentStatus,
+  action,
+  role,
+  task
+);
 if (action === "REJECT_WORK") {
 
   const {
@@ -302,13 +307,13 @@ if (action === "REJECT_WORK") {
   /* ==========================================
      RESOLVE PREVIOUS STATE
   ========================================== */
-  if (
-    action === "RESOLVE_BLOCKER" ||
-    action === "RESOLVE_NEGOTIATION" ||
-    nextStatus === "__PREVIOUS__"
-  ) {
-    nextStatus = task.previousStatus || "ASSIGNED";
-  }
+  // if (
+  //   action === "RESOLVE_BLOCKER" ||
+  //   action === "RESOLVE_NEGOTIATION" ||
+  //   nextStatus === "__PREVIOUS__"
+  // ) {
+  //   nextStatus = task.previousStatus || "ASSIGNED";
+  // }
 
   /* ==========================================
      TRANSACTION
