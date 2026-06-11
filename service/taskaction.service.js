@@ -490,7 +490,49 @@ try {
     console.log("🔄 Syncing parent from subtasks:", updatedTask.parentTaskId);
     await syncParentFromSubtasks(updatedTask.parentTaskId);
   }
+/* ==========================================
+   COMPLETE CHILDREN WHEN PARENT COMPLETES
+========================================== */
+if (
+  updatedTask.level === 0 &&
+  normalizeStatus(updatedTask.status) === "COMPLETED"
+) {
 
+  await Task.update(
+    {
+      status: "COMPLETED",
+    },
+    {
+      where: {
+        parentTaskId: updatedTask.id,
+      },
+    }
+  );
+
+  console.log(
+    "✅ All subtasks completed for parent:",
+    updatedTask.id
+  );
+}
+
+/* ==========================================
+   DEPENDENCY RESOLUTION
+========================================== */
+if (normalizeStatus(updatedTask.status) === "COMPLETED") {
+
+  console.log(
+    "🔗 Resolving dependencies for:",
+    updatedTask.id
+  );
+
+  const {
+    autoResolveDependentTasks,
+  } = require("./block.automation.service");
+
+  await autoResolveDependentTasks(
+    updatedTask.id
+  );
+}
   /* ==========================================
      4️⃣ DEPENDENCY RESOLUTION
   ========================================== */

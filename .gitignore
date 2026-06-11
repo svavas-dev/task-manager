@@ -9,7 +9,7 @@ lerna-debug.log*
 # --- Environment Variables ---
 .env
 .env.*.local
-
+/uploads
 # --- Logs ---
 logs
 *.log
