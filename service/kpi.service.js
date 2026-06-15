@@ -1,6 +1,8 @@
 const { Task, TaskActivity } = require("../models");
 const iamService = require("./iam.service");
 
+const analyticsService =
+  require("./analytics.service");
 /* ===============================
    🔹 UTIL
 =============================== */
@@ -310,7 +312,7 @@ exports.getProjectRiskScore =
   async (projectId) => {
 
     const heatmap =
-      await exports
+      await analyticsService
         .getProjectRiskHeatmap(
           projectId
         );
@@ -367,11 +369,11 @@ exports.getProjectRiskScore =
     };
   };
 
-  exports.getWorkloadBalanceScore =
+exports.getWorkloadBalanceScore =
   async (projectId) => {
 
     const distribution =
-      await exports
+      await analyticsService
         .getWorkloadDistribution(
           projectId
         );
@@ -428,11 +430,11 @@ exports.getProjectRiskScore =
   };
 
 
-  exports.getGranularityScore =
+exports.getGranularityScore =
   async (projectId) => {
 
     const granularity =
-      await exports
+      await analyticsService
         .getOutcomeGranularity(
           projectId
         );
