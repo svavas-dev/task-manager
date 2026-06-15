@@ -97,3 +97,72 @@ exports.calculateProjectProgress = async (projectId, token) => {
     return { overallProgress: 0, csfBreakdown: [] };
   }
 };
+
+exports.getCSFCompletionRate = async (
+  projectId,
+  token
+) => {
+
+  const csfs =
+    await pisService.getProjectCSFs(
+      projectId,
+      token
+    );
+
+  if (!csfs?.length) {
+    return {
+      totalCsfs: 0,
+      completedCsfs: 0,
+      completionRate: 0
+    };
+  }
+
+  const parentTasks =
+    await Task.findAll({
+      where: {
+        projectId,
+        level: 0
+      },
+      raw: true
+    });
+
+  let completedCsfs = 0;
+
+  csfs.forEach(csf => {
+
+    const tasks =
+      parentTasks.filter(
+        t =>
+          String(t.csfId) ===
+          String(csf.id)
+      );
+
+    if (!tasks.length) {
+      return;
+    }
+
+    const allCompleted =
+      tasks.every(
+        t =>
+          t.status ===
+          "COMPLETED"
+      );
+
+    if (allCompleted) {
+      completedCsfs++;
+    }
+  });
+
+  return {
+    totalCsfs: csfs.length,
+    completedCsfs,
+    completionRate:
+      Number(
+        (
+          (completedCsfs /
+            csfs.length) *
+          100
+        ).toFixed(2)
+      )
+  };
+};

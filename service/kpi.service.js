@@ -304,3 +304,311 @@ exports.getUserKPIs = async (projectId, userId, token) => {
     },
   };
 };
+
+
+exports.getProjectRiskScore =
+  async (projectId) => {
+
+    const heatmap =
+      await exports
+        .getProjectRiskHeatmap(
+          projectId
+        );
+
+    const values =
+      Object.values(heatmap);
+
+    if (!values.length) {
+
+      return {
+        riskScore: 0,
+        riskLevel: "LOW"
+      };
+    }
+
+    const avgRisk =
+      values.reduce(
+        (sum, item) =>
+          sum +
+          item.averageRisk,
+        0
+      ) / values.length;
+
+    const riskScore =
+      Number(
+        avgRisk.toFixed(2)
+      );
+
+    let riskLevel =
+      "LOW";
+
+    if (riskScore > 80)
+      riskLevel =
+        "CRITICAL";
+    else if (
+      riskScore > 60
+    )
+      riskLevel =
+        "HIGH";
+    else if (
+      riskScore > 40
+    )
+      riskLevel =
+        "ELEVATED";
+    else if (
+      riskScore > 20
+    )
+      riskLevel =
+        "MODERATE";
+
+    return {
+      riskScore,
+      riskLevel
+    };
+  };
+
+  exports.getWorkloadBalanceScore =
+  async (projectId) => {
+
+    const distribution =
+      await exports
+        .getWorkloadDistribution(
+          projectId
+        );
+
+    const values =
+      Object.values(
+        distribution
+      );
+
+    if (
+      values.length <= 1
+    ) {
+
+      return {
+        balanceScore: 100
+      };
+    }
+
+    const avg =
+      values.reduce(
+        (a, b) => a + b,
+        0
+      ) / values.length;
+
+    const variance =
+      values.reduce(
+        (sum, val) =>
+          sum +
+          Math.pow(
+            val - avg,
+            2
+          ),
+        0
+      ) / values.length;
+
+    const stdDev =
+      Math.sqrt(
+        variance
+      );
+
+    const score =
+      Math.max(
+        0,
+        100 -
+          stdDev * 10
+      );
+
+    return {
+      balanceScore:
+        Number(
+          score.toFixed(2)
+        )
+    };
+  };
+
+
+  exports.getGranularityScore =
+  async (projectId) => {
+
+    const granularity =
+      await exports
+        .getOutcomeGranularity(
+          projectId
+        );
+
+    if (
+      !granularity.length
+    ) {
+
+      return {
+        granularityScore:
+          100
+      };
+    }
+
+    const total =
+      granularity.reduce(
+        (sum, item) => {
+
+          if (
+            item.category ===
+            "NORMAL"
+          ) {
+            return sum + 100;
+          }
+
+          if (
+            item.category ===
+            "OVER_FRAGMENTED"
+          ) {
+            return sum + 70;
+          }
+
+          return sum + 40;
+        },
+        0
+      );
+
+    return {
+      granularityScore:
+        Number(
+          (
+            total /
+            granularity.length
+          ).toFixed(2)
+        )
+    };
+  };
+
+
+  exports.getProjectDeliveryMetrics =
+  async (projectId) => {
+
+    const tasks =
+      await Task.findAll({
+        where: {
+          projectId
+        },
+        raw: true
+      });
+
+    const total =
+      tasks.length;
+
+    const completed =
+      tasks.filter(
+        t =>
+          t.status ===
+          "COMPLETED"
+      );
+
+    const completionRate =
+      total
+        ? (
+            completed.length /
+            total
+          ) *
+          100
+        : 0;
+
+    const onTime =
+      completed.filter(
+        t =>
+          t.deadline &&
+          t.updatedAt &&
+          new Date(
+            t.updatedAt
+          ) <=
+            new Date(
+              t.deadline
+            )
+      );
+
+    const onTimeRate =
+      completed.length
+        ? (
+            onTime.length /
+            completed.length
+          ) *
+          100
+        : 0;
+
+    return {
+      completionRate:
+        Number(
+          completionRate.toFixed(
+            2
+          )
+        ),
+
+      onTimeRate:
+        Number(
+          onTimeRate.toFixed(
+            2
+          )
+        )
+    };
+  };
+
+  exports.getProjectQualityScore =
+  async (projectId) => {
+
+    const activities =
+      await TaskActivity.findAll({
+        where: { projectId },
+        raw: true
+      });
+
+    const reviewedTaskIds =
+      new Set(
+        activities
+          .filter(
+            a =>
+              a.newState?.status ===
+              "UNDER_REVIEW"
+          )
+          .map(a => a.taskId)
+      );
+
+    const reworkEvents =
+      activities.filter(
+        a =>
+          a.previousState?.status ===
+            "UNDER_REVIEW" &&
+          a.newState?.status ===
+            "IN_PROGRESS"
+      );
+
+    const totalReviewed =
+      reviewedTaskIds.size;
+
+    const reworkRate =
+      totalReviewed > 0
+        ? (
+            reworkEvents.length /
+            totalReviewed
+          ) * 100
+        : 0;
+
+    const qualityScore =
+      totalReviewed > 0
+        ? 100 - reworkRate
+        : 100;
+
+    return {
+      totalReviewed,
+      reworkEvents:
+        reworkEvents.length,
+
+      reworkRate:
+        Number(
+          reworkRate.toFixed(2)
+        ),
+
+      qualityScore:
+        Number(
+          qualityScore.toFixed(2)
+        )
+    };
+  };

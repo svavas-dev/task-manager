@@ -11,6 +11,13 @@ const authMiddleware = require(
   "../middleware/auth.middleware"
 );
 
+const projectHealthController =
+  require("../controller/projectHealth.controller");
+
+const projectRiskController =
+  require("../controller/projectRisk.controller");
+
+
 /* =====================================================
    APPLY AUTH
 ===================================================== */
@@ -183,6 +190,21 @@ router.get(
 router.get(
   "/:projectId/dashboard",
   analyticsController.getFullProjectAnalytics
+);
+
+router.get(
+  "/:projectId",
+  authMiddleware,
+  projectRiskController
+    .getProjectRisk
+);
+
+
+router.get(
+  "/:projectId",
+  authMiddleware,
+  projectHealthController
+    .getProjectHealth
 );
 
 module.exports = router;
