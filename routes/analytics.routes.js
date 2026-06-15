@@ -193,18 +193,13 @@ router.get(
 );
 
 router.get(
-  "/:projectId",
-  authMiddleware,
-  projectRiskController
-    .getProjectRisk
+  "/:projectId/project-risk",
+  projectRiskController.getProjectRisk
 );
 
-
 router.get(
-  "/:projectId",
-  authMiddleware,
-  projectHealthController
-    .getProjectHealth
+  "/:projectId/project-health",
+  projectHealthController.getProjectHealth
 );
 
 module.exports = router;
