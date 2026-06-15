@@ -2,7 +2,7 @@
 
 const {
   getCSFCompletionRate,
-} = require("./projectProgress.service");
+} = require("./projectprogress.service");
 
 const {
   getProjectRiskScore,
