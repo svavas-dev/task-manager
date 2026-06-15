@@ -33,6 +33,24 @@ const clamp = (num) =>
     Math.min(100, num)
   );
 
+const getRiskCategory = (
+  score
+) => {
+  if (score <= 20)
+    return "LOW";
+
+  if (score <= 40)
+    return "MODERATE";
+
+  if (score <= 60)
+    return "HIGH";
+
+  if (score <= 80)
+    return "VERY_HIGH";
+
+  return "CRITICAL";
+};
+
 /* ==================================
    STRATEGIC RISK
 ================================== */
@@ -84,7 +102,7 @@ async (projectId, token) => {
     heatmapValues.length
       ? average(
           heatmapValues.map(
-            h =>
+            (h) =>
               h.averageRisk || 0
           )
         )
@@ -92,23 +110,28 @@ async (projectId, token) => {
 
   const score =
     (
-      csfCompletionRisk * 0.40
+      csfCompletionRisk *
+      0.40
     ) +
     (
       progressSlippageRisk *
       0.30
     ) +
     (
-      heatmapRisk * 0.30
+      heatmapRisk *
+      0.30
     );
 
   return {
-
     score:
       round(score),
 
-    signals: {
+    category:
+      getRiskCategory(
+        score
+      ),
 
+    signals: {
       csfCompletionRisk:
         round(
           csfCompletionRisk
@@ -184,12 +207,12 @@ async (projectId) => {
   const varianceDays =
     variance
       .filter(
-        v =>
+        (v) =>
           v?.variance
             ?.varianceDays > 0
       )
       .map(
-        v =>
+        (v) =>
           v.variance
             .varianceDays
       );
@@ -212,32 +235,46 @@ async (projectId) => {
   const score =
     (
       scheduleVarianceRisk *
-      0.35
+      0.30
     ) +
     (
-      onTimeRisk * 0.30
+      deliverableDelayRisk *
+      0.25
     ) +
     (
-      qualityRisk * 0.20
+      onTimeRisk *
+      0.25
+    ) +
+    (
+      qualityRisk *
+      0.10
     ) +
     (
       deadlinePanicRisk *
-      0.15
+      0.10
     );
 
   return {
-
     score:
       round(score),
 
-    signals: {
+    category:
+      getRiskCategory(
+        score
+      ),
 
+    signals: {
       scheduleVarianceRisk:
         round(
           scheduleVarianceRisk
         ),
 
       deliverableDelayRisk:
+        round(
+          deliverableDelayRisk
+        ),
+
+      onTimeRisk:
         round(
           onTimeRisk
         ),
@@ -304,7 +341,7 @@ async (projectId) => {
   const cascadeRisk =
     average(
       cascade.map(
-        c =>
+        (c) =>
           c.cascadeRisk || 0
       )
     );
@@ -318,7 +355,7 @@ async (projectId) => {
     clamp(
       average(
         depths.map(
-          d =>
+          (d) =>
             d.dependencyDepth ||
             0
         )
@@ -356,7 +393,8 @@ async (projectId) => {
       0.15
     ) +
     (
-      blockedTimeRisk * 0.15
+      blockedTimeRisk *
+      0.15
     ) +
     (
       workloadRisk * 0.10
@@ -366,12 +404,15 @@ async (projectId) => {
     );
 
   return {
-
     score:
       round(score),
 
-    signals: {
+    category:
+      getRiskCategory(
+        score
+      ),
 
+    signals: {
       cascadeRisk:
         round(
           cascadeRisk
@@ -459,7 +500,8 @@ async (projectId) => {
       Object.values(
         requirements || {}
       ).reduce(
-        (a, b) => a + b,
+        (a, b) =>
+          a + b,
         0
       )
     );
@@ -479,12 +521,15 @@ async (projectId) => {
     );
 
   return {
-
     score:
       round(score),
 
-    signals: {
+    category:
+      getRiskCategory(
+        score
+      ),
 
+    signals: {
       granularityRisk:
         round(
           granularityRisk
@@ -548,4 +593,50 @@ async (
     operational,
     governance,
   };
+};
+
+/* ==================================
+   TOP RISK DRIVERS
+================================== */
+
+exports.getTopRiskDrivers = (
+  dimensions,
+  limit = 5
+) => {
+
+  const drivers = [];
+
+  Object.entries(
+    dimensions || {}
+  ).forEach(
+    ([dimensionName, dimension]) => {
+
+      Object.entries(
+        dimension.signals || {}
+      ).forEach(
+        ([signalName, value]) => {
+
+          drivers.push({
+            dimension:
+              dimensionName,
+
+            signal:
+              signalName,
+
+            value:
+              Number(
+                value || 0
+              ),
+          });
+        }
+      );
+    }
+  );
+
+  return drivers
+    .sort(
+      (a, b) =>
+        b.value - a.value
+    )
+    .slice(0, limit);
 };
