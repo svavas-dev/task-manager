@@ -12,6 +12,13 @@ const {
   getProjectQualityScore,
 } = require("./kpi.service");
 
+
+const {
+  calculateHealthImpacts,
+} = require(
+  "./projectHealthImpact.service"
+);
+
 /* ==================================
    HELPERS
 ================================== */
@@ -197,6 +204,35 @@ exports.calculateProjectHealth = async (
     const roundedHealth =
       round(overallHealth);
 
+      /* ==============================
+   IMPACT ANALYSIS
+============================== */
+
+const impactAnalysis =
+  calculateHealthImpacts({
+    metrics: {
+
+      csfCompletion,
+
+      subKraCompletion,
+
+      deliverableCompletion,
+
+      qualityScore,
+
+      onTimeDelivery,
+
+      riskHealth,
+
+      workloadBalance,
+
+      collaborationScore,
+
+      documentationScore,
+
+      granularityScore,
+    },
+  });
     return {
       overallHealth:
         roundedHealth,
@@ -205,7 +241,8 @@ exports.calculateProjectHealth = async (
         getHealthStatus(
           roundedHealth
         ),
-
+impacts:
+  impactAnalysis,
       pillars: {
 
         strategicExecution:

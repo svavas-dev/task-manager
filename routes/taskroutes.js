@@ -7,7 +7,7 @@ const taskController = require("../controller/task.controller");
 const misc=require("../controller/misc.controller")
 const upload = multer({ dest: "uploads/" });
 const taskActivityController = require("../controller/taskActivity.controller")
-const projectProgressController = require("../controller/projectProgress.controller")
+const projectProgressController = require("../controller/projectprogress.controller")
 const kpicontroller = require("../controller/kpi.controller")
 // Create Task
 router.post(

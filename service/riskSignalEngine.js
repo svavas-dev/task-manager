@@ -3,7 +3,7 @@
 const {
   getCSFCompletionRate,
   calculateProjectProgress,
-} = require("./projectProgress.service");
+} = require("./projectprogress.service");
 
 const {
   getProjectDeliveryMetrics,
