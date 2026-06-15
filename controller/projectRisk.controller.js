@@ -12,8 +12,9 @@ exports.getProjectRisk =
         projectId
       } = req.params;
 
-      const token =
-        req.headers.authorization;
+   const token =
+  req.headers.authorization
+    ?.replace("Bearer ", "");
 
       const result =
         await projectRiskService
