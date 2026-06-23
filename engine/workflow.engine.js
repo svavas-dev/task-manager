@@ -25,6 +25,7 @@ const FLOW = {
     NEGOTIATE: "NEGOTIATION",
     RAISE_BLOCKER: "BLOCKER_PENDING_APPROVAL",
     REASSIGN_TASK: "ASSIGNED",
+      AUTO_DEADLINE_EXPIRE: "MISSED"
   },
 
   /* ===============================

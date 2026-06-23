@@ -961,103 +961,200 @@ exports.getTaskDropdown = async (
   token,
   search = ""
 ) => {
+
   try {
-    console.log("========== TASK DROPDOWN START ==========");
-    console.log("projectId:", projectId);
-    console.log("currentTaskId:", currentTaskId);
-    console.log("search:", search);
-    console.log("userId:", user?.id);
 
-    if (!user?.id) {
-      throw new Error("User missing");
-    }
-
-    // validate membership
-    const role = await getRoleSafe(
-      projectId,
-      user.id,
-      token
+    console.log(
+      "========== TASK DROPDOWN START =========="
     );
 
-    console.log("resolvedRole:", role);
+    console.log(
+      "projectId:",
+      projectId
+    );
 
-    if (!role) {
-      throw new Error("User not part of project");
+    console.log(
+      "currentTaskId:",
+      currentTaskId
+    );
+
+    console.log(
+      "search:",
+      search
+    );
+
+    console.log(
+      "userId:",
+      user?.id
+    );
+
+    if (!user?.id) {
+      throw new Error(
+        "User missing"
+      );
     }
 
+    /* ==========================
+       VALIDATE MEMBERSHIP
+    ========================== */
+
+    const role =
+      await getRoleSafe(
+        projectId,
+        user.id,
+        token
+      );
+
+    console.log(
+      "resolvedRole:",
+      role
+    );
+
+    if (!role) {
+      throw new Error(
+        "User not part of project"
+      );
+    }
+
+    /* ==========================
+       FILTERS
+    ========================== */
+
     const where = {
+
       projectId,
+
+      // Only parent tasks
+      level: 0,
+
+      // Exclude completed/missed
       status: {
         [Op.notIn]: [
           "COMPLETED",
-          "FAILED",
-          "MISSED",
-          "BLOCKED"
+          "MISSED"
         ]
       }
     };
 
-    // exclude current task only if present
+    /* ==========================
+       EXCLUDE CURRENT TASK
+    ========================== */
+
     if (currentTaskId) {
+
       where.id = {
-        [Op.ne]: Number(currentTaskId)
+        [Op.ne]: currentTaskId
       };
     }
 
-    // optional search
+    /* ==========================
+       SEARCH FILTER
+    ========================== */
+
     if (search?.trim()) {
+
       where.title = {
-        [Op.like]: `%${search.trim()}%`
+        [Op.like]:
+          `%${search.trim()}%`
       };
     }
 
-    console.log("finalWhereClause:");
-    console.dir(where, { depth: null });
+    console.log(
+      "finalWhereClause:"
+    );
 
-    const tasks = await Task.findAll({
+    console.dir(
       where,
-      attributes: [
-        "id",
-        "title",
-        "status",
-        "priority",
-        "deadline"
-      ],
-      order: [["title", "ASC"]],
-      raw: true
-    });
+      { depth: null }
+    );
 
-    console.log("tasksFound:", tasks.length);
+    /* ==========================
+       FETCH TASKS
+    ========================== */
+
+    const tasks =
+      await Task.findAll({
+
+        where,
+
+        attributes: [
+          "id",
+          "title",
+          "status",
+          "priority",
+          "deadline",
+          "level"
+        ],
+
+        order: [
+          ["title", "ASC"]
+        ],
+
+        raw: true,
+      });
+
+    console.log(
+      "tasksFound:",
+      tasks.length
+    );
 
     if (tasks.length) {
-      console.log("sampleTasks:");
+
+      console.log(
+        "sampleTasks:"
+      );
+
       console.table(
+
         tasks.map(t => ({
+
           id: t.id,
+
           title: t.title,
+
           status: t.status,
-          priority: t.priority
+
+          priority:
+            t.priority,
+
+          level:
+            t.level
         }))
       );
+
     } else {
-      console.log("No tasks matched filters.");
+
+      console.log(
+        "No tasks matched filters."
+      );
     }
 
-    console.log("=========== TASK DROPDOWN END ===========");
+    console.log(
+      "=========== TASK DROPDOWN END ==========="
+    );
 
     return tasks.map(task => ({
+
       id: task.id,
+
       title: task.title,
+
       status: task.status,
-      priority: task.priority,
-      deadline: task.deadline
+
+      priority:
+        task.priority,
+
+      deadline:
+        task.deadline,
     }));
 
   } catch (err) {
+
     console.error(
       "GET TASK DROPDOWN SERVICE ERROR:",
       err.message
     );
+
     console.error(err);
 
     throw err;
@@ -1085,44 +1182,106 @@ exports.getPendingBlockers = async (
     );
   }
 
+  /* ==================================
+     FETCH BLOCKER REQUESTS
+  ================================== */
+
   const tasks = await Task.findAll({
     where: {
       projectId,
-      status: "BLOCKER_PENDING_APPROVAL",
+      status:
+        "BLOCKER_PENDING_APPROVAL",
     },
-    order: [["updatedAt", "DESC"]],
+    order: [
+      ["updatedAt", "DESC"]
+    ],
     raw: true,
   });
 
-  return tasks.map(task => ({
-    id: task.id,
-    title: task.title,
+  /* ==================================
+     FETCH DEPENDENCY TASKS
+  ================================== */
 
-    blockerType: task.blockerType,
+  const dependencyIds = [
+    ...new Set(
+      tasks
+        .map(
+          t =>
+            t.blockedByTaskId
+        )
+        .filter(Boolean)
+    )
+  ];
 
-    blockReason: task.blockReason,
+  const dependencyTasks =
+    dependencyIds.length
+      ? await Task.findAll({
+          where: {
+            id: dependencyIds,
+          },
+          attributes: [
+            "id",
+            "title",
+            "status",
+            "priority",
+            "deadline",
+            "progress",
+          ],
+          raw: true,
+        })
+      : [];
 
-    // ✅ DEPENDENCY BLOCKER
-    blockedByTaskId: task.blockedByTaskId,
+  const dependencyMap = {};
 
-    // ✅ REQUIREMENTS BLOCKER
-    missingRequirements: task.missingRequirements || [],
+  dependencyTasks.forEach(
+    task => {
 
-    // ✅ EXTERNAL BLOCKER
-    externalDependencyName:
-      task.externalDependencyName,
+      dependencyMap[
+        task.id
+      ] = task;
+    }
+  );
 
-    externalDependencyEta:
-      task.externalDependencyEta,
+  /* ==================================
+     BUILD RESPONSE
+  ================================== */
 
-    requestedAt: task.updatedAt,
+  return tasks.map(task => {
 
-    assigneeIds: task.assigneeIds,
+    const dependencyTask =
+      task.blockedByTaskId
+        ? dependencyMap[
+            task.blockedByTaskId
+          ]
+        : null;
 
-    priority: task.priority,
+    return {
 
-    deadline: task.deadline,
-  }));
+      id: task.id,
+
+      title: task.title,
+
+      status: task.status,
+
+      priority:
+        task.priority,
+
+      deadline:
+        task.deadline,
+
+      assigneeIds:
+        task.assigneeIds,
+
+      requestedAt:
+        task.updatedAt,
+
+      blocker:
+        buildBlockerDetails(
+          task,
+          dependencyTask
+        ),
+    };
+  });
 };
 
 
@@ -1268,6 +1427,128 @@ exports.getBlockerSummary = async (
   };
 };
 
+const buildBlockerDetails = (
+  task,
+  dependencyTask = null
+) => {
 
+  return {
+
+    blockerType:
+      task.blockerType,
+
+    blockReason:
+      task.blockReason || null,
+
+    /* ==========================
+       DEPENDENCY TASK
+    ========================== */
+
+    dependencyTask:
+      dependencyTask
+        ? {
+            id:
+              dependencyTask.id,
+
+            title:
+              dependencyTask.title,
+
+            status:
+              dependencyTask.status,
+
+            priority:
+              dependencyTask.priority,
+
+            deadline:
+              dependencyTask.deadline,
+
+            progress:
+              dependencyTask.progress,
+          }
+        : null,
+
+    /* ==========================
+       REQUIREMENTS
+    ========================== */
+
+    missingRequirements:
+      task.missingRequirements ||
+      [],
+
+    /* ==========================
+       EXTERNAL DEPENDENCY
+    ========================== */
+
+    externalDependency: {
+
+      name:
+        task.externalDependencyName ||
+        null,
+
+      eta:
+        task.externalDependencyEta ||
+        null,
+    },
+
+    /* ==========================
+       HUMAN READABLE
+    ========================== */
+
+    explanation:
+      getBlockerExplanation(
+        task,
+        dependencyTask
+      ),
+  };
+};
+
+const getBlockerExplanation = (
+  task,
+  dependencyTask
+) => {
+
+  switch (task.blockerType) {
+
+    case "DEPENDENCY_TASK":
+
+      if (!dependencyTask) {
+
+        return (
+          task.blockReason ||
+          "Task is waiting on another task."
+        );
+      }
+
+      return (
+        task.blockReason ||
+        `Waiting for "${dependencyTask.title}" to progress before work can continue.`
+      );
+
+    case "REQUIREMENTS_MISSING":
+
+      return (
+        task.blockReason ||
+        "Required information or inputs are missing."
+      );
+
+    case "EXTERNAL_DEPENDENCY":
+
+      return (
+        task.blockReason ||
+        (
+          task.externalDependencyName
+            ? `Waiting for external dependency "${task.externalDependencyName}".`
+            : "Waiting on an external dependency."
+        )
+      );
+
+    default:
+
+      return (
+        task.blockReason ||
+        "Task is blocked."
+      );
+  }
+};
 
 

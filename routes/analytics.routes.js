@@ -6,7 +6,10 @@ const router = express.Router();
 
 const analyticsController = require(  "../controller/analytics.controller"
 );
-
+const executionJourneyController =
+  require(
+    "../controller/executionJourney.controller"
+  );
 const authMiddleware = require(
   "../middleware/auth.middleware"
 );
@@ -201,5 +204,13 @@ router.get(
   "/:projectId/project-health",
   projectHealthController.getProjectHealth
 );
+/* =====================================================
+   🔟 EXECUTION JOURNEY TREE
+===================================================== */
 
+router.get(
+  "/:projectId/execution-journey",
+  executionJourneyController
+    .getExecutionJourney
+);
 module.exports = router;
