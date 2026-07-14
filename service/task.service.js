@@ -44,55 +44,94 @@ const getRoleSafe = async (projectId, userId, token) => {
    CREATE TASK
 ===================================================== */
 exports.createTask = async (data, user, token) => {
-    console.log("🧠 TMS RECEIVED TASK CREATE:");
   console.log("projectId:", data.projectId, typeof data.projectId);
-  console.log("csfId:", data.csfId, typeof data.csfId);
-  console.log("creator:", user?.id)
+  console.log("targetId:", data.targetId, typeof data.targetId);
+  console.log("targetType:", data.targetType);
+  console.log("creator:", user?.id);
+
   try {
-    if (!user?.id) throw new Error("User info missing");
-    if (!data.projectId || !data.csfId) throw new Error("ProjectId/CSF required");
+    if (!user?.id) {
+      throw new Error("User info missing");
+    }
 
-    await pisService.validateProjectCsf(data.projectId, data.csfId, token);
+    if (!data.projectId || !data.targetId || !data.targetType) {
+      throw new Error("ProjectId, TargetId and TargetType are required");
+    }
 
-    const role = await getRoleSafe(data.projectId, user.id, token);
+    /* =====================================
+       VALIDATE TARGET USING PIS
+    ===================================== */
+    await pisService.validateTaskTarget(
+      data.projectId,
+      data.targetId,
+      data.targetType,
+      token
+    );
 
-    if (!role) throw new Error("User not part of project");
-    if (role !== "LEADER") throw new Error("Only team leaders can create tasks");
+    /* =====================================
+       ROLE CHECK
+    ===================================== */
+    const role = await getRoleSafe(
+      data.projectId,
+      user.id,
+      token
+    );
+
+    if (!role) {
+      throw new Error("User not part of project");
+    }
+
+    if (role !== "LEADER") {
+      throw new Error("Only team leaders can create tasks");
+    }
+
     console.log("🧪 FULL REQUEST BODY:", data);
 
-const payload = {
-  title: data.title,
-  description: data.description,
-  expectedOutcome: data.expectedOutcome,
+    const payload = {
+      title: data.title,
 
-  projectId: data.projectId,
-  csfId: data.csfId,
+      description: data.description,
 
-  // ✅ CORRECT FIELD
- assigneeIds: Array.isArray(data.assigneeIds)
-  ? data.assigneeIds
-  : Array.isArray(data.assigneeId)
-    ? data.assigneeId
-    : data.assigneeId
-      ? [data.assigneeId]
-      : [],
+      expectedOutcome: data.expectedOutcome,
 
+      projectId: data.projectId,
 
-  creatorId: user.id,
-  priority: data.priority,
-  status: "ASSIGNED",
-  level: data.parentTaskId ? 1 : 0,
+      // ✅ NEW STRATEGIC TARGET
+      targetId: data.targetId,
+      targetType: data.targetType,
 
-  startDate: data.startDate,
+      assigneeIds: Array.isArray(data.assigneeIds)
+        ? data.assigneeIds
+        : Array.isArray(data.assigneeId)
+          ? data.assigneeId
+          : data.assigneeId
+            ? [data.assigneeId]
+            : [],
 
-  // DB column name
- deadline: data.deadline,}
-;
+      creatorId: user.id,
+
+      priority: data.priority,
+
+      status: "ASSIGNED",
+
+      level: data.parentTaskId ? 1 : 0,
+
+      parentTaskId: data.parentTaskId || null,
+
+      startDate: data.startDate,
+
+      deadline: data.deadline,
+    };
 
     return await taskRepo.create(payload);
 
   } catch (err) {
-    console.error("CREATE TASK SERVICE ERROR:", err.message);
+
+    console.error(
+      "CREATE TASK SERVICE ERROR:",
+      err.message
+    );
+
     throw err;
   }
 };
@@ -100,37 +139,64 @@ const payload = {
 /* =====================================================
    GET ALL PROJECT TASKS
 ===================================================== */
-// services/task.service.js
 
-exports.getAllProjectTasks = async (projectId, user, token) => {
-  console.log("\n================ SERVICE: getAllProjectTasks ================");
+
+exports.getAllProjectTasks = async (
+  projectId,
+  user,
+  token
+) => {
+  console.log(
+    "\n================ SERVICE: getAllProjectTasks ================"
+  );
 
   try {
-    if (!user?.id) throw new Error("User missing");
+    if (!user?.id) {
+      throw new Error("User missing");
+    }
 
-    const role = await getRoleSafe(projectId, user.id, token);
+    const role = await getRoleSafe(
+      projectId,
+      user.id,
+      token
+    );
+
     if (role !== "LEADER") {
-      throw new Error("Only leaders can view all tasks");
+      throw new Error(
+        "Only leaders can view all tasks"
+      );
     }
 
     /* 1️⃣ Fetch raw tasks */
-    const tasks = await taskRepo.findByProject(projectId);
+    const tasks =
+      await taskRepo.findByProject(projectId);
 
     /* 2️⃣ Fetch enrichment data */
-    const [members, csfs] = await Promise.all([
-      pisService.getProjectMembers(projectId, token),
-      pisService.getProjectCSFs(projectId, token),
-    ]);
+    const [members, targets] =
+      await Promise.all([
+        pisService.getProjectMembers(
+          projectId,
+          token
+        ),
+        pisService.getProjectTaskTargets(
+          projectId,
+          token
+        ),
+      ]);
 
     const taskMap = {};
     const rootTasks = [];
 
     tasks.forEach((task) => {
-      const taskAssigneeIds = task.assigneeIds || [];
+
+      const taskAssigneeIds =
+        task.assigneeIds || [];
 
       const assignees = members
         .filter((m) =>
-          taskAssigneeIds.map(String).includes(String(m.id))
+          taskAssigneeIds
+            .map(String)
+            .includes(String(m.id))
         )
         .map((m) => ({
           id: m.id,
@@ -138,52 +204,106 @@ exports.getAllProjectTasks = async (projectId, user, token) => {
           role: m.role,
         }));
 
-      const csf = csfs.find((c) => c.id === task.csfId);
+      const target = targets.find(
+        (t) =>
+          t.id === task.targetId &&
+          t.type === task.targetType
+      );
 
       taskMap[task.id] = {
         id: task.id,
+
         title: task.title,
-        description: task.description,
-        expectedOutcome: task.expectedOutcome,
 
-        status: task.status.toLowerCase().replace(/_/g, "-"),
-        priority: task.priority.toLowerCase(),
+        description:
+          task.description,
 
-        // 🔥 STANDARDIZED
-        assigneeIds: taskAssigneeIds,
-        assignees: assignees,
+        expectedOutcome:
+          task.expectedOutcome,
 
-        startDate: task.startDate,
-        deadline: task.deadline,
+        status: task.status
+          .toLowerCase()
+          .replace(/_/g, "-"),
 
-        csf: csf
-          ? { id: csf.id, name: csf.objective || csf.name }
+        priority:
+          task.priority.toLowerCase(),
+
+        // Assignment
+        assigneeIds:
+          taskAssigneeIds,
+
+        assignees,
+
+        // Timeline
+        startDate:
+          task.startDate,
+
+        deadline:
+          task.deadline,
+
+        // Strategic Target
+        target: target
+          ? {
+              id: target.id,
+              type: target.type,
+              title: target.title,
+              parentId:
+                target.parentId,
+              parentTitle:
+                target.parentTitle,
+              csfId:
+                target.csfId,
+              csfObjective:
+                target.csfObjective,
+              level:
+                target.level,
+            }
           : null,
 
-        level: task.level,
-        parentTaskId: task.parentTaskId,
+        level:
+          task.level,
 
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
+        parentTaskId:
+          task.parentTaskId,
+
+        createdAt:
+          task.createdAt,
+
+        updatedAt:
+          task.updatedAt,
 
         subtasks: [],
       };
+
     });
 
-    /* 4️⃣ Build hierarchy */
-    Object.values(taskMap).forEach((task) => {
-      if (task.parentTaskId && taskMap[task.parentTaskId]) {
-        taskMap[task.parentTaskId].subtasks.push(task);
-      } else {
-        rootTasks.push(task);
+    /* 3️⃣ Build hierarchy */
+    Object.values(taskMap).forEach(
+      (task) => {
+        if (
+          task.parentTaskId &&
+          taskMap[task.parentTaskId]
+        ) {
+          taskMap[
+            task.parentTaskId
+          ].subtasks.push(task);
+        } else {
+          rootTasks.push(task);
+        }
       }
-    });
+    );
 
     return rootTasks;
 
   } catch (err) {
-    console.error("💥 GET ALL TASKS SERVICE ERROR:", err.message);
+
+    console.error(
+      "💥 GET ALL TASKS SERVICE ERROR:",
+      err.message
+    );
+
     throw err;
+
   }
 };
 
@@ -217,16 +337,16 @@ exports.getMyAssignedTasks = async (
   /* =====================================
      ONLY ACTIVE MEMBER WORKBOARD TASKS
   ===================================== */
-const allowedStatuses = [
-  "ASSIGNED",
-  "ACCEPTED",
-  "IN_PROGRESS",
-  "SUBMITTED",
-  "UNDER_REVIEW",
-  "BLOCKED",
-  "BLOCKER_PENDING_APPROVAL",
-  "NEGOTIATION"
-];
+  const allowedStatuses = [
+    "ASSIGNED",
+    "ACCEPTED",
+    "IN_PROGRESS",
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "BLOCKED",
+    "BLOCKER_PENDING_APPROVAL",
+    "NEGOTIATION",
+  ];
 
   const filteredTasks =
     tasks.filter((t) =>
@@ -244,22 +364,42 @@ const allowedStatuses = [
   filteredTasks.forEach((t) => {
     taskMap[t.id] = {
       id: t.id,
+
       projectId: t.projectId,
-      csfId: t.csfId,
+
+      // ✅ Strategic Target
+      targetId: t.targetId,
+      targetType: t.targetType,
+
       creatorId: t.creatorId,
+
       title: t.title,
+
       description: t.description,
+
       expectedOutcome:
         t.expectedOutcome || [],
+
       priority: t.priority,
+
       status: t.status,
+
       progress: t.progress || 0,
+
       isAtRisk: t.isAtRisk,
+
+      startDate: t.startDate,
+
       deadline: t.deadline,
+
       createdAt: t.createdAt,
+
       updatedAt: t.updatedAt,
+
       parentTaskId: t.parentTaskId,
+
       level: t.level,
+
       subtasks: [],
     };
   });
@@ -283,7 +423,7 @@ const allowedStatuses = [
   );
 
   /* =====================================
-     TOP LEVEL TASKS ONLY
+     RETURN TOP LEVEL TASKS ONLY
   ===================================== */
   Object.values(taskMap).forEach(
     (task) => {
@@ -448,9 +588,16 @@ exports.getTasksByStatus = async (projectId, status, user, token) => {
 
 exports.getTaskDetail = async (taskId, user, token) => {
   const task = await taskRepo.findByIdWithRelations(taskId);
-  if (!task) throw new Error("Task not found");
 
-  const role = await getRoleSafe(task.projectId, user.id, token);
+  if (!task) {
+    throw new Error("Task not found");
+  }
+
+  const role = await getRoleSafe(
+    task.projectId,
+    user.id,
+    token
+  );
 
   const isAssignee = task.assigneeIds
     ?.map(String)
@@ -460,31 +607,69 @@ exports.getTaskDetail = async (taskId, user, token) => {
     throw new Error("Access denied");
   }
 
-  const [members, csfs, subtasks, parentTask] = await Promise.all([
-    pisService.getProjectMembers(task.projectId, token),
-    pisService.getProjectCSFs(task.projectId, token),
-    Task.findAll({ where: { parentTaskId: task.id }, raw: true }),
-    task.parentTaskId
-      ? Task.findByPk(task.parentTaskId, { raw: true })
-      : null,
-  ]);
+  const [members, targets, subtasks, parentTask] =
+    await Promise.all([
+      pisService.getProjectMembers(
+        task.projectId,
+        token
+      ),
 
-  const assignees = members.filter(m =>
-    task.assigneeIds?.map(String).includes(String(m.id))
+      pisService.getProjectTaskTargets(
+        task.projectId,
+        token
+      ),
+
+      Task.findAll({
+        where: {
+          parentTaskId: task.id,
+        },
+        raw: true,
+      }),
+
+      task.parentTaskId
+        ? Task.findByPk(
+            task.parentTaskId,
+            {
+              raw: true,
+            }
+          )
+        : null,
+    ]);
+
+  const assignees = members.filter((m) =>
+    task.assigneeIds
+      ?.map(String)
+      .includes(String(m.id))
   );
 
-  const csf = csfs.find(c => c.id === task.csfId);
+  const target = targets.find(
+    (t) =>
+      t.id === task.targetId &&
+      t.type === task.targetType
+  );
 
   return {
     ...task.toJSON(),
 
-    assignees: assignees.map(a => ({
+    assignees: assignees.map((a) => ({
       id: a.id,
       name: a.name,
       role: a.role,
     })),
 
-    csf: csf ? { id: csf.id, name: csf.objective || csf.name } : null,
+    target: target
+      ? {
+          id: target.id,
+          type: target.type,
+          title: target.title,
+          parentId: target.parentId,
+          parentTitle: target.parentTitle,
+          csfId: target.csfId,
+          csfObjective:
+            target.csfObjective,
+          level: target.level,
+        }
+      : null,
 
     parentTask: parentTask
       ? {
@@ -495,7 +680,7 @@ exports.getTaskDetail = async (taskId, user, token) => {
         }
       : null,
 
-    subtasks: subtasks.map(st => ({
+    subtasks: subtasks.map((st) => ({
       id: st.id,
       title: st.title,
       status: st.status,
@@ -505,11 +690,18 @@ exports.getTaskDetail = async (taskId, user, token) => {
     })),
 
     timeline: {
-      start: task.startDate || task.createdAt,
+      start:
+        task.startDate ||
+        task.createdAt,
+
       end: task.deadline,
+
       duration: Math.ceil(
-        (new Date(task.deadline) - new Date(task.createdAt)) /
-        (1000 * 60 * 60 * 24)
+        (new Date(task.deadline) -
+          new Date(
+            task.createdAt
+          )) /
+          (1000 * 60 * 60 * 24)
       ),
     },
   };
@@ -519,59 +711,135 @@ exports.getTaskDetail = async (taskId, user, token) => {
 
 const sequelize = require("../config/db");
 
-exports.convertOutcomeToSubtask = async (taskId, index, userId) => {
-  return await sequelize.transaction(async (t) => {
+exports.convertOutcomeToSubtask = async (
+  taskId,
+  index,
+  userId
+) => {
+  return await sequelize.transaction(
+    async (t) => {
 
-    const parent = await Task.findByPk(taskId, { transaction: t, lock: true });
-    if (!parent) throw new Error("Parent task not found");
+      const parent =
+        await Task.findByPk(taskId, {
+          transaction: t,
+          lock: true,
+        });
 
-    if (parent.level !== 0)
-      throw new Error("Only parent tasks have expected outcomes");
+      if (!parent) {
+        throw new Error(
+          "Parent task not found"
+        );
+      }
 
-    if (!parent.assigneeIds.includes(userId))
-      throw new Error("You are not assigned to this task");
+      if (parent.level !== 0) {
+        throw new Error(
+          "Only parent tasks have expected outcomes"
+        );
+      }
 
-    if (!Array.isArray(parent.expectedOutcome))
-      throw new Error("Task outcomes are not structured correctly");
+      if (
+        !parent.assigneeIds.includes(userId)
+      ) {
+        throw new Error(
+          "You are not assigned to this task"
+        );
+      }
 
-    const outcome = String(parent.expectedOutcome[index] || "").trim();
-    if (!outcome) throw new Error("Invalid outcome index");
+      if (
+        !Array.isArray(
+          parent.expectedOutcome
+        )
+      ) {
+        throw new Error(
+          "Task outcomes are not structured correctly"
+        );
+      }
 
-    const existing = await Task.findOne({
-      where: {
-        parentTaskId: parent.id,
-        derivedFromOutcomeIndex: index,
-      },
-      transaction: t,
-      lock: true
-    });
+      const outcome = String(
+        parent.expectedOutcome[index] || ""
+      ).trim();
 
-    if (existing)
-      throw new Error("This outcome is already converted to a subtask");
+      if (!outcome) {
+        throw new Error(
+          "Invalid outcome index"
+        );
+      }
 
-    const subtask = await Task.create({
-      projectId: parent.projectId,
-      csfId: parent.csfId,
-      creatorId: userId,
-      assigneeIds: [userId],
-      title: outcome,
-      description: `Derived from outcome of parent task: ${parent.title}`,
-      priority: parent.priority,
-      parentTaskId: parent.id,
-      level: 1,
-      derivedFromOutcomeIndex: index,
-      deadline: parent.deadline,
-      status: "ASSIGNED",
-      expectedOutcome: [],
-      progress: 0,
-      isAtRisk: false
-    }, { transaction: t });
+      const existing =
+        await Task.findOne({
+          where: {
+            parentTaskId: parent.id,
+            derivedFromOutcomeIndex:
+              index,
+          },
+          transaction: t,
+          lock: true,
+        });
 
-    // 🔥 Sync parent after adding child
-    await syncParentFromSubtasks(parent.id);
+      if (existing) {
+        throw new Error(
+          "This outcome is already converted to a subtask"
+        );
+      }
 
-    return subtask;
-  });
+      const subtask =
+        await Task.create(
+          {
+            projectId:
+              parent.projectId,
+
+            // ✅ Inherit strategic target
+            targetId:
+              parent.targetId,
+
+            targetType:
+              parent.targetType,
+
+            creatorId:
+              userId,
+
+            assigneeIds: [userId],
+
+            title: outcome,
+
+            description: `Derived from outcome of parent task: ${parent.title}`,
+
+            priority:
+              parent.priority,
+
+            parentTaskId:
+              parent.id,
+
+            level: 1,
+
+            derivedFromOutcomeIndex:
+              index,
+
+            startDate:
+              parent.startDate,
+
+            deadline:
+              parent.deadline,
+
+            status: "ASSIGNED",
+
+            expectedOutcome: [],
+
+            progress: 0,
+
+            isAtRisk: false,
+          },
+          { transaction: t }
+        );
+
+      // Sync parent after adding child
+      await syncParentFromSubtasks(
+        parent.id
+      );
+
+      return subtask;
+    }
+  );
 };
 
 /* ===============================================

@@ -15,7 +15,7 @@ module.exports = {
     await queryInterface.addColumn('tasks', 'pauseReasonCode', {
       type: Sequelize.STRING,
       allowNull: true,
-    });
+    }); 
 
     await queryInterface.addColumn('tasks', 'pausedAt', {
       type: Sequelize.DATE,

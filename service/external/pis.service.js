@@ -2,94 +2,140 @@ const axios = require("axios");
 
 const PIS_BASE_URL = process.env.PIS_BASE_URL;
 // should be: http://localhost:4000
-console.log("🚨 PIS_BASE_URL IN PRODUCTION:", PIS_BASE_URL);
+
+console.log("🚨 PIS_BASE_URL:", PIS_BASE_URL);
+
 /* ======================================================
    GET USER ROLE IN PROJECT
 ====================================================== */
+
 exports.getUserRoleInProject = async (projectId, token) => {
   try {
     const res = await axios.get(
       `${PIS_BASE_URL}/api/projreg/project/${projectId}/role`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       }
     );
 
     return res.data;
 
   } catch (err) {
-    console.error("PIS ROLE FETCH ERROR:", err.response?.data || err.message);
+
+    console.error(
+      "PIS ROLE FETCH ERROR:",
+      err.response?.data || err.message
+    );
+
     throw new Error("Unable to fetch user role from PIS");
+
   }
 };
+
 /* ======================================================
-   GET PROJECT CSFs ggggg
+   GET PROJECT TASK TARGETS
 ====================================================== */
-exports.getProjectCSFs = async (projectId, token) => {
+
+exports.getProjectTaskTargets = async (projectId, token) => {
   try {
+
     const res = await axios.get(
-       `${PIS_BASE_URL}/api/charter/project/${projectId}/csfs`,
+      `${PIS_BASE_URL}/api/charter/project/${projectId}/task-targets`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       }
     );
 
     return res.data.data;
 
   } catch (err) {
-    console.error("PIS CSF FETCH ERROR:", err.response?.data || err.message);
-    throw new Error("Unable to fetch CSFs from PIS");
+
+    console.error(
+      "PIS TASK TARGET FETCH ERROR:",
+      err.response?.data || err.message
+    );
+
+    throw new Error("Unable to fetch task targets from PIS");
+
   }
 };
 
-
 /* ======================================================
-   VALIDATE CSF BELONGS TO PROJECT
+   VALIDATE TASK TARGET
 ====================================================== */
-exports.validateProjectCsf = async (projectId, csfId, token) => {
+
+exports.validateTaskTarget = async (
+  projectId,
+  targetId,
+  targetType,
+  token
+) => {
+
   try {
-    const res = await axios.get(
-      `${PIS_BASE_URL}/api/charter/project/${projectId}/csfs`,
+
+    const res = await axios.post(
+      `${PIS_BASE_URL}/api/charter/task-target/validate`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        projectId,
+        targetId,
+        targetType,
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       }
     );
 
-    const csfs = res.data.data || [];
-
-    const exists = csfs.some(csf => csf.id === csfId);
-
-    if (!exists) {
-      throw new Error("CSF does not belong to project");
-    }
-
-    return true;
+    return res.data.valid;
 
   } catch (err) {
-    console.error("PIS CSF VALIDATION ERROR:", err.response?.data || err.message);
-    throw new Error("CSF validation failed via PIS");
+
+    console.error(
+      "PIS TASK TARGET VALIDATION ERROR:",
+      err.response?.data || err.message
+    );
+
+    throw new Error(
+      err.response?.data?.message ||
+      "Task target validation failed"
+    );
+
   }
 };
+
 /* ======================================================
    GET PROJECT MEMBERS
 ====================================================== */
+
 exports.getProjectMembers = async (projectId, token) => {
   try {
+
     const res = await axios.get(
       `${PIS_BASE_URL}/api/projreg/project/${projectId}/members`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       }
     );
 
-    return res.data.data; // matches your PIS controller response
+    return res.data.data;
 
   } catch (err) {
+
     console.error(
       "PIS MEMBERS FETCH ERROR:",
       err.response?.data || err.message
     );
-    throw new Error("Unable to fetch project members from PIS");
+
+    throw new Error(
+      "Unable to fetch project members from PIS"
+    );
+
   }
 };
-    //trying to recommit

@@ -14,10 +14,18 @@ const Task = sequelize.define("Task", {
     allowNull: false,
   },
 
-  csfId: {
-    type: DataTypes.STRING,
-    allowNull: false,
-  },
+targetId: {
+  type: DataTypes.UUID,
+  allowNull: false,
+},
+
+targetType: {
+  type: DataTypes.ENUM(
+    "KRA",
+    "SUB_KRA"
+  ),
+  allowNull: false,
+},
 
   creatorId: {
     type: DataTypes.STRING,
