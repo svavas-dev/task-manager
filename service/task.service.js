@@ -45,8 +45,11 @@ const getRoleSafe = async (projectId, userId, token) => {
 ===================================================== */
 exports.createTask = async (data, user, token) => {
   console.log("projectId:", data.projectId, typeof data.projectId);
+  console.log("eventId:", data.eventId, typeof data.eventId);
+  console.log("teamId:", data.teamId, typeof data.teamId);
   console.log("targetId:", data.targetId, typeof data.targetId);
   console.log("targetType:", data.targetType);
+  console.log("context:", data.context);
   console.log("creator:", user?.id);
 
   try {
@@ -54,51 +57,89 @@ exports.createTask = async (data, user, token) => {
       throw new Error("User info missing");
     }
 
-    if (!data.projectId || !data.targetId || !data.targetType) {
-      throw new Error("ProjectId, TargetId and TargetType are required");
+    // Detect whether this is a Hackathon/Event task
+    const isEventTask =
+      data.context === "EVENT" ||
+      Boolean(data.eventId || data.teamId);
+
+    // =====================================
+    // PIS TASK
+    // =====================================
+
+    if (!isEventTask) {
+      if (!data.projectId || !data.targetId || !data.targetType) {
+        throw new Error(
+          "ProjectId, TargetId and TargetType are required for PIS tasks"
+        );
+      }
+
+      // Validate target using PIS
+      await pisService.validateTaskTarget(
+        data.projectId,
+        data.targetId,
+        data.targetType,
+        token
+      );
+
+      // Check PIS project role
+      const role = await getRoleSafe(
+        data.projectId,
+        user.id,
+        token
+      );
+
+      if (!role) {
+        throw new Error("User not part of project");
+      }
+
+      if (role !== "LEADER") {
+        throw new Error("Only team leaders can create tasks");
+      }
     }
 
-    /* =====================================
-       VALIDATE TARGET USING PIS
-    ===================================== */
-    await pisService.validateTaskTarget(
-      data.projectId,
-      data.targetId,
-      data.targetType,
-      token
-    );
+    // =====================================
+    // EVENT / HACKATHON TASK
+    // =====================================
 
-    /* =====================================
-       ROLE CHECK
-    ===================================== */
-    const role = await getRoleSafe(
-      data.projectId,
-      user.id,
-      token
-    );
+    if (isEventTask) {
+      if (!data.eventId || !data.teamId) {
+        throw new Error(
+          "EventId and TeamId are required for EVENT tasks"
+        );
+      }
 
-    if (!role) {
-      throw new Error("User not part of project");
-    }
-
-    if (role !== "LEADER") {
-      throw new Error("Only team leaders can create tasks");
+      // IMPORTANT:
+      // Do NOT call PIS validation or PIS role check
+      // for EVENT tasks.
     }
 
     console.log("🧪 FULL REQUEST BODY:", data);
+
+    // =====================================
+    // TASK PAYLOAD
+    // =====================================
 
     const payload = {
       title: data.title,
 
       description: data.description,
 
-      expectedOutcome: data.expectedOutcome,
+      expectedOutcome: data.expectedOutcome || [],
 
-      projectId: data.projectId,
+      // PIS project ID only for PIS tasks
+      projectId: isEventTask ? null : data.projectId,
 
-      // ✅ NEW STRATEGIC TARGET
-      targetId: data.targetId,
-      targetType: data.targetType,
+      // EVENT fields
+      eventId: isEventTask ? data.eventId : null,
+      teamId: isEventTask ? data.teamId : null,
+
+      // Task context
+      context: isEventTask ? "EVENT" : "PIS",
+
+      // PIS strategic target
+      // EVENT tasks don't have KRA/SUB_KRA
+      targetId: isEventTask ? null : data.targetId,
+      targetType: isEventTask ? null : data.targetType,
 
       assigneeIds: Array.isArray(data.assigneeIds)
         ? data.assigneeIds
@@ -123,10 +164,11 @@ exports.createTask = async (data, user, token) => {
       deadline: data.deadline,
     };
 
+    console.log("📝 FINAL TASK PAYLOAD:", payload);
+
     return await taskRepo.create(payload);
 
   } catch (err) {
-
     console.error(
       "CREATE TASK SERVICE ERROR:",
       err.message
@@ -139,9 +181,10 @@ exports.createTask = async (data, user, token) => {
    GET ALL PROJECT TASKS
 ===================================================== */
 exports.getAllProjectTasks = async (
-  projectId,
+  workspaceId,
   user,
-  token
+  token,
+  context = "PIS"
 ) => {
   console.log(
     "\n================ SERVICE: getAllProjectTasks ================"
@@ -152,42 +195,97 @@ exports.getAllProjectTasks = async (
       throw new Error("User missing");
     }
 
-    const role = await getRoleSafe(
-      projectId,
-      user.id,
-      token
-    );
+    const isEventTask = context === "EVENT";
 
-    if (role !== "LEADER") {
-      throw new Error(
-        "Only leaders can view all tasks"
+    // =====================================================
+    // 1. ROLE CHECK
+    // =====================================================
+
+    let role;
+
+    if (!isEventTask) {
+      // PIS role check
+      role = await getRoleSafe(
+        workspaceId,
+        user.id,
+        token
       );
+
+      if (role !== "LEADER") {
+        throw new Error(
+          "Only leaders can view all tasks"
+        );
+      }
+    } else {
+      // EVENT:
+      // Do NOT call PIS.
+      //
+      // Event/team authorization should be handled
+      // through your Event/Hackathon service.
+      //
+      // Add the EVENT role check here once that
+      // service/function is available.
     }
 
-    /* 1️⃣ Fetch raw tasks */
-    const tasks =
-      await taskRepo.findByProject(projectId);
+    // =====================================================
+    // 2. FETCH TASKS
+    // =====================================================
 
-    /* 2️⃣ Fetch enrichment data */
-    const [members, targets] =
-      await Promise.all([
+    let tasks;
+
+    if (isEventTask) {
+      // EVENT tasks are identified by teamId
+      tasks = await taskRepo.findByTeam(workspaceId);
+    } else {
+      // PIS tasks are identified by projectId
+      tasks = await taskRepo.findByProject(workspaceId);
+    }
+
+    // =====================================================
+    // 3. FETCH ENRICHMENT DATA
+    // =====================================================
+
+    let members = [];
+    let targets = [];
+
+    if (!isEventTask) {
+      // PIS enrichment
+      [members, targets] = await Promise.all([
         pisService.getProjectMembers(
-          projectId,
+          workspaceId,
           token
         ),
+
         pisService.getProjectTaskTargets(
-          projectId,
+          workspaceId,
           token
         ),
       ]);
+    } else {
+      // EVENT enrichment
+      //
+      // Do NOT call PIS.
+      //
+      // Replace this with your Event/Hackathon
+      // service when we have its function available.
+      members = [];
+      targets = [];
+    }
+
+    // =====================================================
+    // 4. BUILD TASK HIERARCHY
+    // =====================================================
 
     const taskMap = {};
     const rootTasks = [];
 
     tasks.forEach((task) => {
-
       const taskAssigneeIds =
         task.assigneeIds || [];
+
+      // ===================================================
+      // ASSIGNEES
+      // ===================================================
 
       const assignees = members
         .filter((m) =>
@@ -201,14 +299,31 @@ exports.getAllProjectTasks = async (
           role: m.role,
         }));
 
-      const target = targets.find(
-        (t) =>
-          t.id === task.targetId &&
-          t.type === task.targetType
-      );
+      // ===================================================
+      // STRATEGIC TARGET
+      // ===================================================
+
+      const target = !isEventTask
+        ? targets.find(
+            (t) =>
+              t.id === task.targetId &&
+              t.type === task.targetType
+          )
+        : null;
+
+      // ===================================================
+      // NORMALIZED TASK
+      // ===================================================
 
       taskMap[task.id] = {
         id: task.id,
+
+        // Context information
+        context: task.context,
+
+        projectId: task.projectId,
+        eventId: task.eventId,
+        teamId: task.teamId,
 
         title: task.title,
 
@@ -239,6 +354,9 @@ exports.getAllProjectTasks = async (
           task.deadline,
 
         // Strategic Target
+        //
+        // PIS → target object
+        // EVENT → null
         target: target
           ? {
               id: target.id,
@@ -257,6 +375,7 @@ exports.getAllProjectTasks = async (
             }
           : null,
 
+        // Task hierarchy
         level:
           task.level,
 
@@ -271,10 +390,12 @@ exports.getAllProjectTasks = async (
 
         subtasks: [],
       };
-
     });
 
-    /* 3️⃣ Build hierarchy */
+    // =====================================================
+    // 5. BUILD PARENT → SUBTASK HIERARCHY
+    // =====================================================
+
     Object.values(taskMap).forEach(
       (task) => {
         if (
@@ -290,154 +411,207 @@ exports.getAllProjectTasks = async (
       }
     );
 
+    // =====================================================
+    // 6. RETURN
+    // =====================================================
+
     return rootTasks;
 
   } catch (err) {
-
     console.error(
       "💥 GET ALL TASKS SERVICE ERROR:",
       err.message
     );
 
     throw err;
-
   }
 };
 /* =====================================================
    GET MY ASSIGNED TASKS
 ===================================================== */
 exports.getMyAssignedTasks = async (
-  projectId,
+  workspaceId,
   user,
-  token
+  token,
+  context = "PIS"
 ) => {
-  const role = await getRoleSafe(
-    projectId,
-    user.id,
-    token
-  );
+  try {
+    if (!user?.id) {
+      throw new Error("User missing");
+    }
 
-  if (!role) {
-    throw new Error(
-      "User not part of project"
-    );
-  }
+    const isEventTask = context === "EVENT";
 
-  const tasks =
-    await taskRepo.findAssignedTasks(
-      projectId,
-      user.id
-    );
+    // =====================================
+    // ROLE / MEMBERSHIP CHECK
+    // =====================================
 
-  /* =====================================
-     ONLY ACTIVE MEMBER WORKBOARD TASKS
-  ===================================== */
-  const allowedStatuses = [
-    "ASSIGNED",
-    "ACCEPTED",
-    "IN_PROGRESS",
-    "SUBMITTED",
-    "UNDER_REVIEW",
-    "BLOCKED",
-    "BLOCKER_PENDING_APPROVAL",
-    "NEGOTIATION",
-  ];
+    if (!isEventTask) {
+      // PIS role check
+      const role = await getRoleSafe(
+        workspaceId,
+        user.id,
+        token
+      );
 
-  const filteredTasks =
-    tasks.filter((t) =>
+      if (!role) {
+        throw new Error(
+          "User not part of project"
+        );
+      }
+    } else {
+      // EVENT:
+      // Do NOT call PIS.
+      //
+      // Event/team membership or role validation
+      // should be handled by the Event/Hackathon
+      // authorization flow.
+    }
+
+    // =====================================
+    // FETCH ASSIGNED TASKS
+    // =====================================
+
+    let tasks;
+
+    if (isEventTask) {
+      // EVENT tasks are associated with teamId
+      tasks = await taskRepo.findAssignedTasksByTeam(
+        workspaceId,
+        user.id
+      );
+    } else {
+      // Existing PIS behavior
+      tasks = await taskRepo.findAssignedTasks(
+        workspaceId,
+        user.id
+      );
+    }
+
+    // =====================================
+    // ONLY ACTIVE MEMBER WORKBOARD TASKS
+    // =====================================
+
+    const allowedStatuses = [
+      "ASSIGNED",
+      "ACCEPTED",
+      "IN_PROGRESS",
+      "SUBMITTED",
+      "UNDER_REVIEW",
+      "BLOCKED",
+      "BLOCKER_PENDING_APPROVAL",
+      "NEGOTIATION",
+    ];
+
+    const filteredTasks = tasks.filter((t) =>
       allowedStatuses.includes(
         String(t.status).toUpperCase()
       )
     );
 
-  const taskMap = {};
-  const result = [];
+    const taskMap = {};
+    const result = [];
 
-  /* =====================================
-     NORMALIZE TASKS
-  ===================================== */
-  filteredTasks.forEach((t) => {
-    taskMap[t.id] = {
-      id: t.id,
+    // =====================================
+    // NORMALIZE TASKS
+    // =====================================
 
-      projectId: t.projectId,
+    filteredTasks.forEach((t) => {
+      taskMap[t.id] = {
+        id: t.id,
 
-      // ✅ Strategic Target
-      targetId: t.targetId,
-      targetType: t.targetType,
+        // Context
+        context: t.context,
 
-      creatorId: t.creatorId,
+        // PIS / EVENT identifiers
+        projectId: t.projectId,
+        eventId: t.eventId,
+        teamId: t.teamId,
 
-      title: t.title,
+        // Strategic Target
+        // NULL for EVENT tasks
+        targetId: t.targetId,
+        targetType: t.targetType,
 
-      description: t.description,
+        creatorId: t.creatorId,
 
-      expectedOutcome:
-        t.expectedOutcome || [],
+        title: t.title,
 
-      priority: t.priority,
+        description: t.description,
 
-      status: t.status,
+        expectedOutcome:
+          t.expectedOutcome || [],
 
-      progress: t.progress || 0,
+        priority: t.priority,
 
-      isAtRisk: t.isAtRisk,
+        status: t.status,
 
-      startDate: t.startDate,
+        progress: t.progress || 0,
 
-      deadline: t.deadline,
+        isAtRisk: t.isAtRisk,
 
-      createdAt: t.createdAt,
+        startDate: t.startDate,
 
-      updatedAt: t.updatedAt,
+        deadline: t.deadline,
 
-      parentTaskId: t.parentTaskId,
+        createdAt: t.createdAt,
 
-      level: t.level,
+        updatedAt: t.updatedAt,
 
-      subtasks: [],
-    };
-  });
+        parentTaskId: t.parentTaskId,
 
-  /* =====================================
-     ATTACH SUBTASKS
-  ===================================== */
-  Object.values(taskMap).forEach(
-    (task) => {
-      if (
-        task.parentTaskId &&
-        taskMap[
-          task.parentTaskId
-        ]
-      ) {
-        taskMap[
-          task.parentTaskId
-        ].subtasks.push(task);
+        level: t.level,
+
+        subtasks: [],
+      };
+    });
+
+    // =====================================
+    // ATTACH SUBTASKS
+    // =====================================
+
+    Object.values(taskMap).forEach(
+      (task) => {
+        if (
+          task.parentTaskId &&
+          taskMap[task.parentTaskId]
+        ) {
+          taskMap[
+            task.parentTaskId
+          ].subtasks.push(task);
+        }
       }
-    }
-  );
+    );
 
-  /* =====================================
-     RETURN TOP LEVEL TASKS ONLY
-  ===================================== */
-  Object.values(taskMap).forEach(
-    (task) => {
-      const parentAlsoAssigned =
-        task.parentTaskId &&
-        taskMap[
-          task.parentTaskId
-        ];
+    // =====================================
+    // RETURN TOP LEVEL TASKS ONLY
+    // =====================================
 
-      if (
-        !task.parentTaskId ||
-        !parentAlsoAssigned
-      ) {
-        result.push(task);
+    Object.values(taskMap).forEach(
+      (task) => {
+        const parentAlsoAssigned =
+          task.parentTaskId &&
+          taskMap[task.parentTaskId];
+
+        if (
+          !task.parentTaskId ||
+          !parentAlsoAssigned
+        ) {
+          result.push(task);
+        }
       }
-    }
-  );
+    );
 
-  return result;
+    return result;
+
+  } catch (err) {
+    console.error(
+      "GET MY ASSIGNED TASKS SERVICE ERROR:",
+      err.message
+    );
+
+    throw err;
+  }
 };
 /* =====================================================
    GET PERSONAL TASKS FOR USER DASH
@@ -445,18 +619,15 @@ exports.getMyAssignedTasks = async (
 const { Op, Sequelize } = require("sequelize");
 const Task = require("../models/tasks");
 
-exports.getMyPersonalTasks = async (
-  user
-) => {
+exports.getMyPersonalTasks = async (user) => {
   if (!user?.id) {
-    throw new Error(
-      "UserId missing"
-    );
+    throw new Error("UserId missing");
   }
 
-  /* =====================================
-     MEMBER ACTIVE TASKS ONLY
-  ===================================== */
+  // =====================================
+  // MEMBER ACTIVE TASKS ONLY
+  // =====================================
+
   const allowedStatuses = [
     "ASSIGNED",
     "ACCEPTED",
@@ -471,85 +642,89 @@ exports.getMyPersonalTasks = async (
         Sequelize.where(
           Sequelize.fn(
             "JSON_CONTAINS",
-            Sequelize.col(
-              "assigneeIds"
-            ),
-            JSON.stringify(
-              user.id
-            )
+            Sequelize.col("assigneeIds"),
+            JSON.stringify(user.id)
           ),
           1
         ),
         {
           status: {
-            [Op.in]:
-              allowedStatuses,
+            [Op.in]: allowedStatuses,
           },
         },
       ],
     },
+
     order: [
       ["createdAt", "DESC"],
     ],
+
     raw: true,
   });
 
   const taskMap = {};
   const result = [];
 
-  /* =====================================
-     NORMALIZE
-  ===================================== */
+  // =====================================
+  // NORMALIZE
+  // =====================================
+
   tasks.forEach((t) => {
     taskMap[t.id] = {
       ...t,
+
+      // These are already included through ...t,
+      // but keeping them explicit makes the
+      // PIS / EVENT distinction clear.
+      context: t.context,
+      projectId: t.projectId,
+      eventId: t.eventId,
+      teamId: t.teamId,
+
       expectedOutcome:
         t.expectedOutcome || [],
+
       progress:
         t.progress || 0,
+
       isAtRisk:
         t.isAtRisk || false,
+
       subtasks: [],
     };
   });
 
-  /* =====================================
-     ATTACH CHILDREN
-  ===================================== */
-  Object.values(taskMap).forEach(
-    (task) => {
-      if (
-        task.parentTaskId &&
-        taskMap[
-          task.parentTaskId
-        ]
-      ) {
-        taskMap[
-          task.parentTaskId
-        ].subtasks.push(task);
-      }
-    }
-  );
+  // =====================================
+  // ATTACH CHILDREN
+  // =====================================
 
-  /* =====================================
-     TOP LEVEL ONLY
-  ===================================== */
-  Object.values(taskMap).forEach(
-    (task) => {
-      const parentAssigned =
-        task.parentTaskId &&
-        taskMap[
-          task.parentTaskId
-        ];
-
-      if (
-        !task.parentTaskId ||
-        !parentAssigned
-      ) {
-        result.push(task);
-      }
+  Object.values(taskMap).forEach((task) => {
+    if (
+      task.parentTaskId &&
+      taskMap[task.parentTaskId]
+    ) {
+      taskMap[
+        task.parentTaskId
+      ].subtasks.push(task);
     }
-  );
+  });
+
+  // =====================================
+  // TOP LEVEL ONLY
+  // =====================================
+
+  Object.values(taskMap).forEach((task) => {
+    const parentAssigned =
+      task.parentTaskId &&
+      taskMap[task.parentTaskId];
+
+    if (
+      !task.parentTaskId ||
+      !parentAssigned
+    ) {
+      result.push(task);
+    }
+  });
 
   return result;
 };
@@ -587,22 +762,70 @@ exports.getTaskDetail = async (taskId, user, token) => {
     throw new Error("Task not found");
   }
 
-  const role = await getRoleSafe(
-    task.projectId,
-    user.id,
-    token
-  );
+  const isEventTask = task.context === "EVENT";
+
+  // =====================================================
+  // ROLE / ACCESS CHECK
+  // =====================================================
+
+  let role = null;
+
+  if (!isEventTask) {
+    // PIS task → use existing PIS role check
+    role = await getRoleSafe(
+      task.projectId,
+      user.id,
+      token
+    );
+  } else {
+    // EVENT task → DO NOT call PIS
+    //
+    // Event/team authorization should be handled
+    // by your Event/Hackathon authorization flow.
+  }
 
   const isAssignee = task.assigneeIds
     ?.map(String)
     .includes(String(user.id));
 
-  if (role !== "LEADER" && !isAssignee) {
-    throw new Error("Access denied");
+  // For PIS:
+  //   Leader OR assignee can access
+  //
+  // For EVENT:
+  //   Currently assignee access is allowed.
+  //   Add your EVENT leader/mentor role check here
+  //   once the Event authorization service is available.
+
+  if (!isEventTask) {
+    if (role !== "LEADER" && !isAssignee) {
+      throw new Error("Access denied");
+    }
+  } else {
+    if (!isAssignee) {
+      throw new Error("Access denied");
+    }
   }
 
-  const [members, targets, subtasks, parentTask] =
-    await Promise.all([
+  // =====================================================
+  // FETCH MEMBERS / TARGETS / SUBTASKS / PARENT
+  // =====================================================
+
+  let members = [];
+  let targets = [];
+
+  if (isEventTask) {
+    // EVENT TASK
+    //
+    // Do NOT call PIS.
+    //
+    // Add Event/Hackathon member lookup here when
+    // your Event service function is available.
+
+    members = [];
+    targets = [];
+  } else {
+    // PIS TASK
+    [members, targets] = await Promise.all([
       pisService.getProjectMembers(
         task.projectId,
         token
@@ -612,23 +835,32 @@ exports.getTaskDetail = async (taskId, user, token) => {
         task.projectId,
         token
       ),
-
-      Task.findAll({
-        where: {
-          parentTaskId: task.id,
-        },
-        raw: true,
-      }),
-
-      task.parentTaskId
-        ? Task.findByPk(
-            task.parentTaskId,
-            {
-              raw: true,
-            }
-          )
-        : null,
     ]);
+  }
+
+  // Subtasks and parent task are independent
+  // of PIS / EVENT context.
+  const [subtasks, parentTask] = await Promise.all([
+    Task.findAll({
+      where: {
+        parentTaskId: task.id,
+      },
+      raw: true,
+    }),
+
+    task.parentTaskId
+      ? Task.findByPk(
+          task.parentTaskId,
+          {
+            raw: true,
+          }
+        )
+      : null,
+  ]);
+
+  // =====================================================
+  // ASSIGNEES
+  // =====================================================
 
   const assignees = members.filter((m) =>
     task.assigneeIds
@@ -636,14 +868,31 @@ exports.getTaskDetail = async (taskId, user, token) => {
       .includes(String(m.id))
   );
 
-  const target = targets.find(
-    (t) =>
-      t.id === task.targetId &&
-      t.type === task.targetType
-  );
+  // =====================================================
+  // STRATEGIC TARGET
+  // =====================================================
+
+  // EVENT tasks have no KRA / SUB_KRA target
+  const target = isEventTask
+    ? null
+    : targets.find(
+        (t) =>
+          t.id === task.targetId &&
+          t.type === task.targetType
+      );
+
+  // =====================================================
+  // RESPONSE
+  // =====================================================
 
   return {
     ...task.toJSON(),
+
+    // Explicit context information
+    context: task.context,
+    projectId: task.projectId,
+    eventId: task.eventId,
+    teamId: task.teamId,
 
     assignees: assignees.map((a) => ({
       id: a.id,
@@ -651,6 +900,8 @@ exports.getTaskDetail = async (taskId, user, token) => {
       role: a.role,
     })),
 
+    // PIS → target object
+    // EVENT → null
     target: target
       ? {
           id: target.id,
@@ -659,8 +910,7 @@ exports.getTaskDetail = async (taskId, user, token) => {
           parentId: target.parentId,
           parentTitle: target.parentTitle,
           csfId: target.csfId,
-          csfObjective:
-            target.csfObjective,
+          csfObjective: target.csfObjective,
           level: target.level,
         }
       : null,
@@ -692,9 +942,7 @@ exports.getTaskDetail = async (taskId, user, token) => {
 
       duration: Math.ceil(
         (new Date(task.deadline) -
-          new Date(
-            task.createdAt
-          )) /
+          new Date(task.createdAt)) /
           (1000 * 60 * 60 * 24)
       ),
     },
@@ -712,17 +960,13 @@ exports.convertOutcomeToSubtask = async (
 ) => {
   return await sequelize.transaction(
     async (t) => {
-
-      const parent =
-        await Task.findByPk(taskId, {
-          transaction: t,
-          lock: true,
-        });
+      const parent = await Task.findByPk(taskId, {
+        transaction: t,
+        lock: true,
+      });
 
       if (!parent) {
-        throw new Error(
-          "Parent task not found"
-        );
+        throw new Error("Parent task not found");
       }
 
       if (parent.level !== 0) {
@@ -731,19 +975,13 @@ exports.convertOutcomeToSubtask = async (
         );
       }
 
-      if (
-        !parent.assigneeIds.includes(userId)
-      ) {
+      if (!parent.assigneeIds.includes(userId)) {
         throw new Error(
           "You are not assigned to this task"
         );
       }
 
-      if (
-        !Array.isArray(
-          parent.expectedOutcome
-        )
-      ) {
+      if (!Array.isArray(parent.expectedOutcome)) {
         throw new Error(
           "Task outcomes are not structured correctly"
         );
@@ -754,21 +992,17 @@ exports.convertOutcomeToSubtask = async (
       ).trim();
 
       if (!outcome) {
-        throw new Error(
-          "Invalid outcome index"
-        );
+        throw new Error("Invalid outcome index");
       }
 
-      const existing =
-        await Task.findOne({
-          where: {
-            parentTaskId: parent.id,
-            derivedFromOutcomeIndex:
-              index,
-          },
-          transaction: t,
-          lock: true,
-        });
+      const existing = await Task.findOne({
+        where: {
+          parentTaskId: parent.id,
+          derivedFromOutcomeIndex: index,
+        },
+        transaction: t,
+        lock: true,
+      });
 
       if (existing) {
         throw new Error(
@@ -776,60 +1010,85 @@ exports.convertOutcomeToSubtask = async (
         );
       }
 
-      const subtask =
-        await Task.create(
-          {
-            projectId:
-              parent.projectId,
+      const subtask = await Task.create(
+        {
+          // =====================================
+          // CONTEXT / OWNERSHIP
+          // =====================================
 
-            // ✅ Inherit strategic target
-            targetId:
-              parent.targetId,
+          // PIS task → parent.projectId
+          // EVENT task → null
+          projectId: parent.projectId,
 
-            targetType:
-              parent.targetType,
+          // EVENT task → inherit event/team
+          // PIS task → null
+          eventId: parent.eventId,
+          teamId: parent.teamId,
 
-            creatorId:
-              userId,
+          // Preserve PIS / EVENT context
+          context: parent.context,
 
-            assigneeIds: [userId],
+          // =====================================
+          // STRATEGIC TARGET
+          // =====================================
 
-            title: outcome,
+          // PIS task → inherit target
+          // EVENT task → null
+          targetId: parent.targetId,
+          targetType: parent.targetType,
 
-            description: `Derived from outcome of parent task: ${parent.title}`,
+          // =====================================
+          // TASK DETAILS
+          // =====================================
 
-            priority:
-              parent.priority,
+          creatorId: userId,
 
-            parentTaskId:
-              parent.id,
+          assigneeIds: [userId],
 
-            level: 1,
+          title: outcome,
 
-            derivedFromOutcomeIndex:
-              index,
+          description:
+            `Derived from outcome of parent task: ${parent.title}`,
 
-            startDate:
-              parent.startDate,
+          priority: parent.priority,
 
-            deadline:
-              parent.deadline,
+          // =====================================
+          // HIERARCHY
+          // =====================================
 
-            status: "ASSIGNED",
+          parentTaskId: parent.id,
 
-            expectedOutcome: [],
+          level: 1,
 
-            progress: 0,
+          derivedFromOutcomeIndex: index,
 
-            isAtRisk: false,
-          },
-          { transaction: t }
-        );
+          // =====================================
+          // TIMELINE
+          // =====================================
+
+          startDate: parent.startDate,
+
+          deadline: parent.deadline,
+
+          // =====================================
+          // INITIAL STATE
+          // =====================================
+
+          status: "ASSIGNED",
+
+          expectedOutcome: [],
+
+          progress: 0,
+
+          isAtRisk: false,
+        },
+        {
+          transaction: t,
+        }
+      );
 
       // Sync parent after adding child
-      await syncParentFromSubtasks(
-        parent.id
-      );
+      await syncParentFromSubtasks(parent.id);
 
       return subtask;
     }
@@ -840,19 +1099,28 @@ exports.convertOutcomeToSubtask = async (
    GET SUBTASKS
 =============================================== */
 exports.getSubtasks = async (taskId, user, token) => {
-
-
   const subtasks = await Task.findAll({
-    where: { parentTaskId: taskId },
+    where: {
+      parentTaskId: taskId,
+    },
     raw: true,
   });
 
-
-
-  return subtasks.map(st => ({
+  return subtasks.map((st) => ({
     id: st.id,
     title: st.title,
     description: st.description,
+
+    // Context
+    context: st.context,
+    projectId: st.projectId,
+    eventId: st.eventId,
+    teamId: st.teamId,
+
+    // PIS target fields
+    targetId: st.targetId,
+    targetType: st.targetType,
+
     status: st.status,
     assigneeIds: st.assigneeIds,
     deadline: st.deadline,
@@ -868,14 +1136,19 @@ exports.getSubtasks = async (taskId, user, token) => {
 =============================================== */
 exports.getOutcomeStatus = async (taskId) => {
   const parent = await Task.findByPk(taskId);
-  if (!parent) throw new Error("Task not found");
+
+  if (!parent) {
+    throw new Error("Task not found");
+  }
 
   if (parent.level !== 0) {
     throw new Error("Only parent tasks have outcomes");
   }
 
   const subtasks = await Task.findAll({
-    where: { parentTaskId: taskId },
+    where: {
+      parentTaskId: taskId,
+    },
   });
 
   return parent.expectedOutcome.map((text, index) => {
@@ -886,10 +1159,18 @@ exports.getOutcomeStatus = async (taskId) => {
     return {
       index,
       text,
+
       converted: !!sub,
+
       subtaskId: sub?.id || null,
       subtaskStatus: sub?.status || null,
       subtaskProgress: sub?.progress || null,
+
+      // Context information
+      context: parent.context,
+      projectId: parent.projectId,
+      eventId: parent.eventId,
+      teamId: parent.teamId,
     };
   });
 };
@@ -1157,36 +1438,61 @@ exports.applyActionEffects = async (task, action, payload, user) => {
   }
 };
 
-exports.getUpcomingMilestones = async (projectId) => {
+exports.getUpcomingMilestones = async (
+  workspaceId,
+  context = "PIS"
+) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
   const fiveDaysLater = new Date(today);
   fiveDaysLater.setDate(today.getDate() + 5);
 
-  const tasks = await Task.findAll({
-    where: {
-      projectId, // ✅ IMPORTANT
+  const isEventTask = context === "EVENT";
 
-      deadline: {
-        [Op.between]: [today, fiveDaysLater],
-      },
-
-      parentTaskId: null,
-
-      status: {
-        [Op.notIn]: ["COMPLETED", "FAILED", "MISSED"],
-      },
+  const where = {
+    deadline: {
+      [Op.between]: [today, fiveDaysLater],
     },
 
-    attributes: ["id", "title", "deadline"],
+    parentTaskId: null,
+
+    status: {
+      [Op.notIn]: [
+        "COMPLETED",
+        "FAILED",
+        "MISSED",
+      ],
+    },
+  };
+
+  // PIS → filter by projectId
+  // EVENT → filter by teamId
+  if (isEventTask) {
+    where.teamId = workspaceId;
+  } else {
+    where.projectId = workspaceId;
+  }
+
+  const tasks = await Task.findAll({
+    where,
+
+    attributes: [
+      "id",
+      "title",
+      "deadline",
+      "context",
+      "projectId",
+      "eventId",
+      "teamId",
+    ],
 
     order: [["deadline", "ASC"]],
 
     raw: true,
   });
 
-  return tasks.map(task => {
+  return tasks.map((task) => {
     const deadline = new Date(task.deadline);
     deadline.setHours(0, 0, 0, 0);
 
@@ -1208,6 +1514,12 @@ exports.getUpcomingMilestones = async (projectId) => {
       dueDate: task.deadline,
       daysLeft,
       status,
+
+      // Context information
+      context: task.context,
+      projectId: task.projectId,
+      eventId: task.eventId,
+      teamId: task.teamId,
     };
   });
 };

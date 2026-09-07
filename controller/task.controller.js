@@ -2,12 +2,13 @@ const taskactionservice = require("../service/taskaction.service");
 const taskService = require("../service/task.service")
 const taskRepo = require("../repository/task.repo");
 const { Task, TaskSubmission, TaskAttachment, TaskComment, TaskVersion } = require("../models");
+
 exports.createTask = async (req, res) => {
   try {
     const task = await taskService.createTask(
       req.body,
       req.user,
-      req.token     // from middleware
+      req.token
     );
 
     return res.status(201).json({
@@ -15,7 +16,6 @@ exports.createTask = async (req, res) => {
       message: "Task created successfully",
       data: task,
     });
-
   } catch (err) {
     console.error("CREATE TASK ERROR:", err.message);
 
@@ -26,21 +26,36 @@ exports.createTask = async (req, res) => {
   }
 };
 
-// controllers/task.controller.js
-
 exports.getAllTasks = async (req, res) => {
   try {
+    const context = req.query.context || req.body?.context || "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const tasks = await taskService.getAllProjectTasks(
-      req.params.projectId,
+      workspaceId,
       req.user,
-      req.token
+      req.token,
+      context
     );
 
     return res.status(200).json({
       success: true,
       data: tasks,
     });
-
   } catch (err) {
     console.error("💥 CONTROLLER ERROR:", err.message);
 
@@ -52,17 +67,45 @@ exports.getAllTasks = async (req, res) => {
 };
 exports.getMyTasks = async (req, res) => {
   try {
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const tasks = await taskService.getMyAssignedTasks(
-      req.params.projectId,
+      workspaceId,
       req.user,
-      req.token
+      req.token,
+      context
     );
-    return res.status(200).json({ success: true, data: tasks });
+
+    return res.status(200).json({
+      success: true,
+      data: tasks,
+    });
   } catch (err) {
     console.error("💥 FULL ERROR:", err);
-    return res.status(500).json({ success: false, message: err.message });
-  }
 
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || "Failed to fetch assigned tasks",
+    });
+  }
 };
 exports.getMypersonalTasks = async (req, res) => {
   try {
@@ -70,30 +113,66 @@ exports.getMypersonalTasks = async (req, res) => {
       req.user,
       req.token
     );
-    return res.status(200).json({ success: true, data: tasks });
-  } catch (err) {
-  console.error("💥 FULL ERROR:", err);
-  return res.status(500).json({ success: false, message: err.message });
-}
 
+    return res.status(200).json({
+      success: true,
+      data: tasks,
+    });
+  } catch (err) {
+    console.error("💥 FULL ERROR:", err);
+
+    return res.status(500).json({
+      success: false,
+      message: err.message,
+    });
+  }
 };
 exports.getTasksByStatus = async (req, res) => {
   try {
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const tasks = await taskService.getTasksByStatus(
-      req.params.projectId,
+      workspaceId,
       req.params.status,
       req.user,
-      req.token
+      req.token,
+      context
     );
-    res.json({ success: true, data: tasks });
+
+    return res.json({
+      success: true,
+      data: tasks,
+    });
   } catch (err) {
-    res.status(err.statusCode || 500).json({ success: false, message: err.message });
+    console.error(
+      "GET TASKS BY STATUS ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message || "Failed to fetch tasks",
+    });
   }
 };
-
-// controller/task.controller.js
-
-
 
 exports.getTaskDetail = async (req, res) => {
   try {
@@ -101,15 +180,28 @@ exports.getTaskDetail = async (req, res) => {
     const user = req.user;
     const token = req.token;
 
-    const result = await taskService.getTaskDetail(taskId, user, token);
+    const result = await taskService.getTaskDetail(
+      taskId,
+      user,
+      token
+    );
 
-    res.status(200).json({ success: true, data: result });
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
   } catch (err) {
-    console.error("GET TASK DETAIL ERROR:", err.message);
-    res.status(500).json({ success: false, message: err.message });
+    console.error(
+      "GET TASK DETAIL ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.message,
+    });
   }
 };
-
 
 exports.performTaskAction = async (req, res) => {
   try {
@@ -167,7 +259,6 @@ exports.convertOutcomeToSubtask = async (req, res) => {
   try {
     const { taskId, index } = req.params;
     const userId = req.user.id;
-console.log("PARENT FOUND:", parent?.id);
 
     const subtask = await taskService.convertOutcomeToSubtask(
       taskId,
@@ -181,7 +272,12 @@ console.log("PARENT FOUND:", parent?.id);
       data: subtask,
     });
   } catch (err) {
-    return res.status(400).json({
+    console.error(
+      "CONVERT OUTCOME TO SUBTASK ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 400).json({
       success: false,
       message: err.message,
     });
@@ -191,8 +287,8 @@ console.log("PARENT FOUND:", parent?.id);
 exports.getSubtasks = async (req, res) => {
   try {
     const taskId = req.params.taskId;
-    const user = req.user;      // from auth middleware
-    const token = req.token;    // from auth middleware
+    const user = req.user;
+    const token = req.token;
 
     if (!taskId) {
       return res.status(400).json({
@@ -201,26 +297,29 @@ exports.getSubtasks = async (req, res) => {
       });
     }
 
-    const result = await taskService.getSubtasks(taskId, user, token);
+    const result = await taskService.getSubtasks(
+      taskId,
+      user,
+      token
+    );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: result,
     });
-
   } catch (err) {
-    console.error("GET SUBTASKS ERROR:", err.message);
+    console.error(
+      "GET SUBTASKS ERROR:",
+      err.message
+    );
 
-    res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
       message: err.message,
     });
   }
 };
 
-/* ===============================================
-   GET OUTCOME STATUS MAPPING
-=============================================== */
 exports.getOutcomeStatus = async (req, res) => {
   try {
     const { taskId } = req.params;
@@ -238,8 +337,6 @@ exports.getOutcomeStatus = async (req, res) => {
     });
   }
 };
-
-
 
 const { Op } = require("sequelize");
 
@@ -389,51 +486,71 @@ exports.getProjectTaskTrend = async (req, res) => {
 
 exports.getUpcomingMilestones = async (req, res) => {
   try {
-    const { projectId } = req.params;
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
 
     const milestones =
       await taskService.getUpcomingMilestones(
-        projectId
+        workspaceId,
+        context
       );
 
     return res.status(200).json({
       success: true,
       data: milestones,
     });
-
   } catch (error) {
     console.error(
       "GET UPCOMING MILESTONES ERROR:",
       error
     );
 
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       success: false,
-      message: "Failed to fetch upcoming milestones",
+      message:
+        error.message ||
+        "Failed to fetch upcoming milestones",
     });
   }
 };
-
 
 exports.editTask = async (req, res) => {
   try {
     const { taskId } = req.params;
     const updates = req.body;
+    const user = req.user;
+    const token = req.token;
 
-    const user = req.user; // from auth middleware
-    const token = req.headers.authorization?.split(" ")[1];
-
-    if (!taskId)
+    if (!taskId) {
       return res.status(400).json({
         success: false,
         message: "Task ID is required",
       });
+    }
 
-    if (!updates || Object.keys(updates).length === 0)
+    if (!updates || Object.keys(updates).length === 0) {
       return res.status(400).json({
         success: false,
         message: "No updates provided",
       });
+    }
 
     const updatedTask = await taskactionservice.editTask(
       taskId,
@@ -447,147 +564,235 @@ exports.editTask = async (req, res) => {
       message: "Task updated successfully",
       data: updatedTask,
     });
-
   } catch (error) {
-    console.error("❌ EDIT TASK ERROR:", error.message);
+    console.error(
+      "❌ EDIT TASK ERROR:",
+      error.message
+    );
 
-    return res.status(400).json({
+    return res.status(error.statusCode || 400).json({
       success: false,
-      message: error.message || "Failed to edit task",
+      message:
+        error.message || "Failed to edit task",
     });
   }
 };
 exports.getTaskVersions = async (req, res) => {
   try {
     const versions = await TaskVersion.findAll({
-      where: { taskId: req.params.taskId },
+      where: {
+        taskId: req.params.taskId,
+      },
       order: [["versionNumber", "DESC"]],
     });
 
-    res.json({
+    return res.json({
       success: true,
       data: versions,
     });
   } catch (err) {
-    res.status(500).json({
+    console.error(
+      "GET TASK VERSIONS ERROR:",
+      err.message
+    );
+
+    return res.status(500).json({
       success: false,
       message: err.message,
     });
   }
 };
 
-/* =====================================================
-   GET TASK DROPDOWN OPTIONS
-   For dependency blocker modal
-===================================================== */
+
 exports.getTaskDropdown = async (req, res) => {
   try {
-    const { projectId } = req.params;
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
     const { taskId, search } = req.query;
 
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const tasks = await taskService.getTaskDropdown(
-      projectId,
+      workspaceId,
       taskId,
       req.user,
       req.token,
-      search
+      search,
+      context
     );
 
     return res.status(200).json({
       success: true,
-      data: tasks
+      data: tasks,
     });
-
   } catch (err) {
     console.error(
       "GET TASK DROPDOWN CONTROLLER ERROR:",
       err.message
     );
 
-    return res.status(
-      err.statusCode || 500
-    ).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
       message:
         err.message ||
-        "Failed to fetch task dropdown"
+        "Failed to fetch task dropdown",
     });
   }
 };
 
-/* =====================================================
-   controller/task.controller.js (ADD THESE 3 BLOCKS)
-===================================================== */
 
-/* =====================================================
-   GET PENDING BLOCKERS
-===================================================== */
 exports.getPendingBlockers = async (req, res) => {
   try {
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const data = await taskService.getPendingBlockers(
-      req.params.projectId,
+      workspaceId,
       req.user,
-      req.token
+      req.token,
+      context
     );
 
     return res.status(200).json({
       success: true,
       data,
     });
-
   } catch (err) {
-    return res.status(400).json({
+    console.error(
+      "GET PENDING BLOCKERS ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 400).json({
       success: false,
       message: err.message,
     });
   }
 };
 
-/* =====================================================
-   GET ACTIVE BLOCKED TASKS
-===================================================== */
+
 exports.getActiveBlockedTasks = async (req, res) => {
   try {
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const data = await taskService.getActiveBlockedTasks(
-      req.params.projectId,
+      workspaceId,
       req.user,
-      req.token
+      req.token,
+      context
     );
 
     return res.status(200).json({
       success: true,
       data,
     });
-
   } catch (err) {
-    return res.status(400).json({
+    console.error(
+      "GET ACTIVE BLOCKED TASKS ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 400).json({
       success: false,
       message: err.message,
     });
   }
 };
 
-/* =====================================================
-   BLOCKER SUMMARY
-===================================================== */
+
 exports.getBlockerSummary = async (req, res) => {
   try {
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      "PIS";
+
+    const workspaceId =
+      context === "EVENT"
+        ? req.params.teamId
+        : req.params.projectId;
+
+    if (!workspaceId) {
+      return res.status(400).json({
+        success: false,
+        message:
+          context === "EVENT"
+            ? "Team ID is required"
+            : "Project ID is required",
+      });
+    }
+
     const data = await taskService.getBlockerSummary(
-      req.params.projectId,
+      workspaceId,
       req.user,
-      req.token
+      req.token,
+      context
     );
 
     return res.status(200).json({
       success: true,
       data,
     });
-
   } catch (err) {
-    return res.status(400).json({
+    console.error(
+      "GET BLOCKER SUMMARY ERROR:",
+      err.message
+    );
+
+    return res.status(err.statusCode || 400).json({
       success: false,
       message: err.message,
     });
   }
 };
-

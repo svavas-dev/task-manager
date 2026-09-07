@@ -1,3 +1,4 @@
+
 const sequelize = require("../config/db");
 
 const Task = require("./tasks");
@@ -70,6 +71,8 @@ TaskAttachment.belongsTo(TaskSubmission, {
   foreignKey: "submissionId",
 });
 
+// ================= EXPORTS =================
+
 module.exports = {
   sequelize,
   Task,
@@ -79,3 +82,4 @@ module.exports = {
   TaskSubmission,
   TaskActivity,
 };
+ 
