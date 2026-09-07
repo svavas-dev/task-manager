@@ -5,7 +5,7 @@ const { resolveUserNames } = require("../utils/userResolver");
 const dayjs = require("dayjs");
 const relativeTime = require("dayjs/plugin/relativeTime");
 dayjs.extend(relativeTime);
-
+ 
 /* =========================================================
    🔹 Utility: Format Activities (Shared by both APIs)
 ========================================================= */

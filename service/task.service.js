@@ -135,12 +135,9 @@ exports.createTask = async (data, user, token) => {
     throw err;
   }
 };
-
 /* =====================================================
    GET ALL PROJECT TASKS
 ===================================================== */
-
-
 exports.getAllProjectTasks = async (
   projectId,
   user,
@@ -306,8 +303,6 @@ exports.getAllProjectTasks = async (
 
   }
 };
-
-
 /* =====================================================
    GET MY ASSIGNED TASKS
 ===================================================== */
@@ -444,7 +439,6 @@ exports.getMyAssignedTasks = async (
 
   return result;
 };
-
 /* =====================================================
    GET PERSONAL TASKS FOR USER DASH
 ===================================================== */

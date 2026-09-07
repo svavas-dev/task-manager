@@ -2,83 +2,68 @@
 
 module.exports = {
   async up(queryInterface, Sequelize) {
+    const table = await queryInterface.describeTable("tasks");
 
-    // Add new columns
-    await queryInterface.addColumn(
-      "tasks",
-      "targetId",
-      {
+    // Delete test data (safe since you've said this is test data)
+    await queryInterface.sequelize.query("DELETE FROM tasks;");
+
+    // Add targetId if missing
+    if (!table.targetId) {
+      await queryInterface.addColumn("tasks", "targetId", {
         type: Sequelize.UUID,
         allowNull: true,
-      }
-    );
+      });
+    }
 
-    await queryInterface.addColumn(
-      "tasks",
-      "targetType",
-      {
-        type: Sequelize.ENUM(
-          "KRA",
-          "SUB_KRA"
-        ),
+    // Add targetType if missing
+    if (!table.targetType) {
+      await queryInterface.addColumn("tasks", "targetType", {
+        type: Sequelize.ENUM("KRA", "SUB_KRA"),
         allowNull: true,
-      }
-    );
+      });
+    }
 
-    // Remove old column
-    await queryInterface.removeColumn(
-      "tasks",
-      "csfId"
-    );
+    // Remove csfId if it still exists
+    if (table.csfId) {
+      await queryInterface.removeColumn("tasks", "csfId");
+    }
 
-    // Make new columns mandatory
-    await queryInterface.changeColumn(
-      "tasks",
-      "targetId",
-      {
+    // Refresh schema
+    const updatedTable = await queryInterface.describeTable("tasks");
+
+    // Make targetId NOT NULL
+    if (updatedTable.targetId.allowNull) {
+      await queryInterface.changeColumn("tasks", "targetId", {
         type: Sequelize.UUID,
         allowNull: false,
-      }
-    );
+      });
+    }
 
-    await queryInterface.changeColumn(
-      "tasks",
-      "targetType",
-      {
-        type: Sequelize.ENUM(
-          "KRA",
-          "SUB_KRA"
-        ),
+    // Make targetType NOT NULL
+    if (updatedTable.targetType.allowNull) {
+      await queryInterface.changeColumn("tasks", "targetType", {
+        type: Sequelize.ENUM("KRA", "SUB_KRA"),
         allowNull: false,
-      }
-    );
-
+      });
+    }
   },
 
   async down(queryInterface, Sequelize) {
+    const table = await queryInterface.describeTable("tasks");
 
-    await queryInterface.addColumn(
-      "tasks",
-      "csfId",
-      {
+    if (!table.csfId) {
+      await queryInterface.addColumn("tasks", "csfId", {
         type: Sequelize.STRING,
-        allowNull: false,
-      }
-    );
+        allowNull: true,
+      });
+    }
 
-    await queryInterface.removeColumn(
-      "tasks",
-      "targetId"
-    );
+    if (table.targetId) {
+      await queryInterface.removeColumn("tasks", "targetId");
+    }
 
-    await queryInterface.removeColumn(
-      "tasks",
-      "targetType"
-    );
-
-    await queryInterface.sequelize.query(
-      'DROP TYPE IF EXISTS "enum_tasks_targetType";'
-    );
-
+    if (table.targetType) {
+      await queryInterface.removeColumn("tasks", "targetType");
+    }
   },
 };
