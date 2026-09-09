@@ -16,7 +16,7 @@ const TaskActivity = sequelize.define("TaskActivity", {
 
   projectId: {
     type: DataTypes.STRING,
-    allowNull: false,
+    allowNull: true,
   },
 
   actionType: {

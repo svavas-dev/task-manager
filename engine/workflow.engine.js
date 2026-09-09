@@ -216,6 +216,7 @@ module.exports = {
   getNextStatus,
   canTransition,
   FLOW,
+  PERMISSIONS,
   setPreviousState,
   TERMINAL_STATES,
   SOFT_TERMINAL_STATES,

@@ -28,12 +28,14 @@ exports.createTask = async (req, res) => {
 
 exports.getAllTasks = async (req, res) => {
   try {
-    const context = req.query.context || req.body?.context || "PIS";
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -70,12 +72,11 @@ exports.getMyTasks = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -132,12 +133,11 @@ exports.getTasksByStatus = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -489,12 +489,11 @@ exports.getUpcomingMilestones = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -609,12 +608,11 @@ exports.getTaskDropdown = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     const { taskId, search } = req.query;
 
@@ -662,12 +660,11 @@ exports.getPendingBlockers = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -709,12 +706,11 @@ exports.getActiveBlockedTasks = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({
@@ -756,12 +752,11 @@ exports.getBlockerSummary = async (req, res) => {
     const context =
       req.query.context ||
       req.body?.context ||
-      "PIS";
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
 
     const workspaceId =
-      context === "EVENT"
-        ? req.params.teamId
-        : req.params.projectId;
+      req.params.teamId || req.params.projectId;
 
     if (!workspaceId) {
       return res.status(400).json({

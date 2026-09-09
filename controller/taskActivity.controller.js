@@ -32,7 +32,17 @@ exports.getTaskActivity = async (req, res) => {
 
 exports.getProjectActivity = async (req, res) => {
   try {
-    const { projectId } = req.params;
+    const context =
+      req.query.context ||
+      req.body?.context ||
+      req.headers["x-context"] ||
+      (req.params.teamId ? "EVENT" : "PIS");
+
+    const projectId =
+      context === "EVENT"
+        ? req.params.teamId || req.params.projectId
+        : req.params.projectId;
+
     const user = req.user;
     const token = req.token;
 
@@ -43,7 +53,8 @@ exports.getProjectActivity = async (req, res) => {
       projectId,
       user,
       token,
-      limit   // 👈 pass limit
+      limit,
+      context
     );
 
     res.status(200).json({

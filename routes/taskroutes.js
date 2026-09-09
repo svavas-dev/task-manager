@@ -381,6 +381,12 @@ router.get(
   taskActivityController.getProjectActivity
 );
 
+router.get(
+  "/event/team/:teamId/activity",
+  authMiddleware,
+  taskActivityController.getProjectActivity
+);
+
 
 // =====================================================
 // PIS PROJECT PROGRESS

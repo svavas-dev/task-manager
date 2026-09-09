@@ -59,7 +59,7 @@ const logTaskActivity = async ({
   await TaskActivity.create(
     {
       taskId: entity.taskId || entity.id,
-      projectId: entity.projectId,
+      projectId: entity.projectId || entity.teamId || (metadata && metadata.projectId) || null,
       actionType,
       performedBy: user.id,
       previousState: previousState || null,

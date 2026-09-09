@@ -79,3 +79,62 @@ exports.findByIdWithRelations = async (taskId) => {
 
 exports.findById = (taskId) =>
   Task.findByPk(taskId);
+
+exports.findByTeam = async (teamId) => {
+  return await Task.findAll({
+    where: {
+      [Op.or]: [
+        { teamId: teamId },
+        { projectId: teamId }
+      ]
+    },
+    order: [["createdAt", "DESC"]]
+  });
+};
+
+exports.findAssignedTasksByTeam = (teamId, userId) =>
+  Task.findAll({
+    where: {
+      [Op.or]: [
+        { teamId: teamId },
+        { projectId: teamId }
+      ],
+      [Op.and]: [
+        where(
+          fn("JSON_CONTAINS", col("assigneeIds"), `"${userId}"`),
+          1
+        )
+      ]
+    },
+    order: [["createdAt", "DESC"]]
+  });
+
+exports.findByTeamAndStatus = (teamId, status) =>
+  Task.findAll({
+    where: {
+      [Op.or]: [
+        { teamId: teamId },
+        { projectId: teamId }
+      ],
+      status
+    },
+    order: [["createdAt", "DESC"]]
+  });
+
+exports.findAssignedTasksByTeamAndStatus = (teamId, userId, status) =>
+  Task.findAll({
+    where: {
+      [Op.or]: [
+        { teamId: teamId },
+        { projectId: teamId }
+      ],
+      status,
+      [Op.and]: [
+        where(
+          fn("JSON_CONTAINS", col("assigneeIds"), `"${userId}"`),
+          1
+        )
+      ]
+    },
+    order: [["createdAt", "DESC"]]
+  });

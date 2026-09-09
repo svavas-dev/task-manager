@@ -1,4 +1,4 @@
-const { TaskActivity } = require("../models");
+const { TaskActivity, Task } = require("../models");
 const pisService = require("./external/pis.service");
 const { resolveUserNames } = require("../utils/userResolver");
 
@@ -93,14 +93,22 @@ exports.getTaskActivity = async (taskId, user, token) => {
 
   if (!sample) return [];
 
-  // 🔐 Authorization
-  const role = await pisService.getUserRoleInProject(
-    sample.projectId,
-   
-    token
-  );
+  // Check if this task belongs to an EVENT context
+  const task = await Task.findByPk(taskId, {
+    attributes: ["id", "context"],
+  });
 
-  if (!role) throw new Error("Access denied");
+  const isEventTask = task?.context === "EVENT";
+
+  // 🔐 Authorization: Only call PIS for non-EVENT tasks
+  if (!isEventTask) {
+    const role = await pisService.getUserRoleInProject(
+      sample.projectId,
+      token
+    );
+
+    if (!role) throw new Error("Access denied");
+  }
 
   const activities = await TaskActivity.findAll({
     where: { taskId },
@@ -118,18 +126,22 @@ exports.getProjectActivity = async (
   projectId,
   user,
   token,
-  limit = null
+  limit = null,
+  context = "PIS"
 ) => {
   if (!user?.id) throw new Error("User missing");
 
-  // 🔐 Authorization
-  const role = await pisService.getUserRoleInProject(
-    projectId,
+  const isEventTask = context === "EVENT";
 
-    token
-  );
+  // 🔐 Authorization: Only call PIS for non-EVENT tasks
+  if (!isEventTask) {
+    const role = await pisService.getUserRoleInProject(
+      projectId,
+      token
+    );
 
-  if (!role) throw new Error("Access denied");
+    if (!role) throw new Error("Access denied");
+  }
 
   const activities = await TaskActivity.findAll({
     where: { projectId },

@@ -126,12 +126,12 @@ exports.createTask = async (data, user, token) => {
 
       expectedOutcome: data.expectedOutcome || [],
 
-      // PIS project ID only for PIS tasks
-      projectId: isEventTask ? null : data.projectId,
+      // Project identifier: contains PIS projectId for standard projects, OR teamId for hackathons
+      projectId: isEventTask ? (data.teamId || data.projectId) : data.projectId,
 
       // EVENT fields
       eventId: isEventTask ? data.eventId : null,
-      teamId: isEventTask ? data.teamId : null,
+      teamId: isEventTask ? (data.teamId || data.projectId) : null,
 
       // Task context
       context: isEventTask ? "EVENT" : "PIS",
@@ -733,8 +733,14 @@ exports.getMyPersonalTasks = async (user) => {
 /* =====================================================
    GET TASKS BY STATUS
 ===================================================== */
-exports.getTasksByStatus = async (projectId, status, user, token) => {
+exports.getTasksByStatus = async (projectId, status, user, token, context = "PIS") => {
   try {
+    const isEventTask = context === "EVENT";
+
+    if (isEventTask) {
+      return await taskRepo.findByTeamAndStatus(projectId, status);
+    }
+
     const role = await getRoleSafe(projectId, user.id, token);
     if (!role) throw new Error("User not part of project");
 
@@ -798,10 +804,6 @@ exports.getTaskDetail = async (taskId, user, token) => {
 
   if (!isEventTask) {
     if (role !== "LEADER" && !isAssignee) {
-      throw new Error("Access denied");
-    }
-  } else {
-    if (!isAssignee) {
       throw new Error("Access denied");
     }
   }
@@ -1533,7 +1535,8 @@ exports.getTaskDropdown = async (
   currentTaskId,
   user,
   token,
-  search = ""
+  search = "",
+  context = "PIS"
 ) => {
 
   try {
@@ -1568,26 +1571,30 @@ exports.getTaskDropdown = async (
       );
     }
 
+    const isEventTask = context === "EVENT";
+
     /* ==========================
        VALIDATE MEMBERSHIP
     ========================== */
 
-    const role =
-      await getRoleSafe(
-        projectId,
-        user.id,
-        token
+    if (!isEventTask) {
+      const role =
+        await getRoleSafe(
+          projectId,
+          user.id,
+          token
+        );
+
+      console.log(
+        "resolvedRole:",
+        role
       );
 
-    console.log(
-      "resolvedRole:",
-      role
-    );
-
-    if (!role) {
-      throw new Error(
-        "User not part of project"
-      );
+      if (!role) {
+        throw new Error(
+          "User not part of project"
+        );
+      }
     }
 
     /* ==========================
@@ -1596,7 +1603,14 @@ exports.getTaskDropdown = async (
 
     const where = {
 
-      projectId,
+      ...(isEventTask
+        ? {
+            [Op.or]: [
+              { teamId: projectId },
+              { projectId: projectId }
+            ]
+          }
+        : { projectId }),
 
       // Only parent tasks
       level: 0,
@@ -1741,19 +1755,23 @@ exports.getTaskDropdown = async (
 exports.getPendingBlockers = async (
   projectId,
   user,
-  token
+  token,
+  context = "PIS"
 ) => {
+  const isEventTask = context === "EVENT";
 
-  const role = await getRoleSafe(
-    projectId,
-    user.id,
-    token
-  );
-
-  if (role !== "LEADER") {
-    throw new Error(
-      "Only leaders can access blocker queue"
+  if (!isEventTask) {
+    const role = await getRoleSafe(
+      projectId,
+      user.id,
+      token
     );
+
+    if (role !== "LEADER") {
+      throw new Error(
+        "Only leaders can access blocker queue"
+      );
+    }
   }
 
   /* ==================================
@@ -1761,11 +1779,18 @@ exports.getPendingBlockers = async (
   ================================== */
 
   const tasks = await Task.findAll({
-    where: {
-      projectId,
-      status:
-        "BLOCKER_PENDING_APPROVAL",
-    },
+    where: isEventTask
+      ? {
+          [Op.or]: [
+            { teamId: projectId },
+            { projectId: projectId }
+          ],
+          status: "BLOCKER_PENDING_APPROVAL",
+        }
+      : {
+          projectId,
+          status: "BLOCKER_PENDING_APPROVAL",
+        },
     order: [
       ["updatedAt", "DESC"]
     ],
@@ -1865,26 +1890,38 @@ exports.getPendingBlockers = async (
 exports.getActiveBlockedTasks = async (
   projectId,
   user,
-  token
+  token,
+  context = "PIS"
 ) => {
+  const isEventTask = context === "EVENT";
 
-  const role = await getRoleSafe(
-    projectId,
-    user.id,
-    token
-  );
-
-  if (role !== "LEADER") {
-    throw new Error(
-      "Only leaders can access blocked tasks"
+  if (!isEventTask) {
+    const role = await getRoleSafe(
+      projectId,
+      user.id,
+      token
     );
+
+    if (role !== "LEADER") {
+      throw new Error(
+        "Only leaders can access blocked tasks"
+      );
+    }
   }
 
   const tasks = await Task.findAll({
-    where: {
-      projectId,
-      status: "BLOCKED",
-    },
+    where: isEventTask
+      ? {
+          [Op.or]: [
+            { teamId: projectId },
+            { projectId: projectId }
+          ],
+          status: "BLOCKED",
+        }
+      : {
+          projectId,
+          status: "BLOCKED",
+        },
     order: [["updatedAt", "DESC"]],
     raw: true,
   });
@@ -1925,20 +1962,33 @@ exports.getActiveBlockedTasks = async (
 exports.getBlockerSummary = async (
   projectId,
   user,
-  token
+  token,
+  context = "PIS"
 ) => {
+  const isEventTask = context === "EVENT";
 
-  const role = await getRoleSafe(
-    projectId,
-    user.id,
-    token
-  );
-
-  if (role !== "LEADER") {
-    throw new Error(
-      "Only leaders can access blocker summary"
+  if (!isEventTask) {
+    const role = await getRoleSafe(
+      projectId,
+      user.id,
+      token
     );
+
+    if (role !== "LEADER") {
+      throw new Error(
+        "Only leaders can access blocker summary"
+      );
+    }
   }
+
+  const baseWhere = isEventTask
+    ? {
+        [Op.or]: [
+          { teamId: projectId },
+          { projectId: projectId }
+        ]
+      }
+    : { projectId };
 
   const [
     pending,
@@ -1950,21 +2000,21 @@ exports.getBlockerSummary = async (
 
     Task.count({
       where: {
-        projectId,
+        ...baseWhere,
         status: "BLOCKER_PENDING_APPROVAL",
       },
     }),
 
     Task.count({
       where: {
-        projectId,
+        ...baseWhere,
         status: "BLOCKED",
       },
     }),
 
     Task.count({
       where: {
-        projectId,
+        ...baseWhere,
         status: "BLOCKED",
         blockerType: "DEPENDENCY_TASK",
       },
@@ -1972,7 +2022,7 @@ exports.getBlockerSummary = async (
 
     Task.count({
       where: {
-        projectId,
+        ...baseWhere,
         status: "BLOCKED",
         blockerType:
           "REQUIREMENTS_MISSING",
@@ -1981,7 +2031,7 @@ exports.getBlockerSummary = async (
 
     Task.count({
       where: {
-        projectId,
+        ...baseWhere,
         status: "BLOCKED",
         blockerType:
           "EXTERNAL_DEPENDENCY",

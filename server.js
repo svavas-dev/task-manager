@@ -1,4 +1,13 @@
 require("dotenv").config();
+
+// Suppress non-error console logs in production so only errors and warnings appear
+if (process.env.NODE_ENV === "production") {
+  console.log = () => {};
+  console.info = () => {};
+  console.debug = () => {};
+  console.trace = () => {};
+}
+
 const express = require("express");
 const cors = require("cors");
 

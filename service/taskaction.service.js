@@ -1,6 +1,6 @@
 const { Task, TaskVersion } = require("../models");
 const { saveTaskVersion } = require("../utils/taskversion.utils");
-const { getNextStatus } = require("../engine/workflow.engine");
+const { getNextStatus, PERMISSIONS } = require("../engine/workflow.engine");
 const { applyActionEffects } = require("../engine/actionEffects.engine");
 const sequelize = require("../config/db")
 const pisService = require("./external/pis.service");
@@ -66,9 +66,12 @@ if (typeof outcome !== "string") {
 
   await Task.create({
     projectId: parent.projectId,
+    context: parent.context || "PIS",
+    eventId: parent.eventId || null,
+    teamId: parent.teamId || null,
     csfId: parent.csfId,
     creatorId: userId,
-   assigneeIds: parent.assigneeIds,
+    assigneeIds: parent.assigneeIds,
 
     title: outcome,
     description: `Derived from outcome of parent task: ${parent.title}`,
@@ -227,16 +230,26 @@ exports.performTaskAction = async (
      AUTH
   ========================================== */
   let role;
-
-  if (user?.id === "SYSTEM" || user?.role === "SYSTEM") {
-    role = "SYSTEM";
-  } else {
-    role = await getRoleSafe(task.projectId, user.id, token);
-    if (!role) throw new Error("User not part of project");
-  }
+  const isEventTask = task.context === "EVENT";
 
   const isAssignee =
     task.assigneeIds?.map(String).includes(String(user.id));
+
+  if (user?.id === "SYSTEM" || user?.role === "SYSTEM") {
+    role = "SYSTEM";
+  } else if (isEventTask) {
+    if (PERMISSIONS.MEMBER?.includes(action) && isAssignee) {
+      role = "MEMBER";
+    } else {
+      role = "LEADER";
+    }
+  } else {
+    role = await getRoleSafe(task.projectId, user.id, token);
+    if (!role) throw new Error("User not part of project");
+    if (role === "LEADER" && PERMISSIONS.MEMBER?.includes(action) && isAssignee) {
+      role = "MEMBER";
+    }
+  }
 
   if (role !== "LEADER" && role !== "SYSTEM" && !isAssignee) {
     throw new Error("You are not assigned to this task");
@@ -589,17 +602,20 @@ exports.editTask = async (taskId, updates, user, token) => {
     /* ==========================================
        ROLE VALIDATION
     ========================================== */
-    const roleData = await pisService.getUserRoleInProject(
-      task.projectId,
-      token
-    );
+    const isEventTask = task.context === "EVENT";
+    if (!isEventTask) {
+      const roleData = await pisService.getUserRoleInProject(
+        task.projectId,
+        token
+      );
 
-    const role = String(
-      roleData?.projectRole || roleData
-    ).toUpperCase();
+      const role = String(
+        roleData?.projectRole || roleData
+      ).toUpperCase();
 
-    if (role !== "LEADER") {
-      throw new Error("Only team leaders can edit tasks");
+      if (role !== "LEADER") {
+        throw new Error("Only team leaders can edit tasks");
+      }
     }
 
     /* ==========================================
